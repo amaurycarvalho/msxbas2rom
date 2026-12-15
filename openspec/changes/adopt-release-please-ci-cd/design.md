@@ -59,10 +59,11 @@ Alternative considered: keep 4-part versions with `extra-files`/`release-as`. Re
 - Branch push workflow:
   - Trigger: `push` on branches except `master` and `release-please--branches--master`; no tag/deletion triggers.
   - Jobs: `make lint` (with `CI=true`, full tree) and `make test-unit`.
+  - Skip lint/tests when the branch already has an open pull request, because the pull-request workflow validates that change.
   - `concurrency` keyed by ref with `cancel-in-progress: true`.
 - Pull-request workflow:
   - Trigger: `pull_request` branches `master`.
-  - Jobs: commit-lint (PR title + commits + trailer policy) and full quality gate (lint, architecture, coverage, kernel, integration, sanitize).
+  - Jobs: commit-lint (commitlint for commits, title and trailer policy validation) and full quality gate (lint, architecture, coverage, kernel, integration, sanitize).
 - Release-please workflow:
   - Trigger: `push` to `master`.
   - Job: release-please only; no quality-gate re-run.
