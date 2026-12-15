@@ -1,0 +1,31 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "072a341b80fd48e907ab362196768e5a20e0f413",
+  "packages": {
+    ".": {
+      "release-type": "go",
+      "include-component-in-tag": false,
+      "include-v-in-tag": true,
+      "changelog-path": "CHANGELOG.md",
+      "changelog-sections": [
+        { "type": "feat", "section": "Added" },
+        { "type": "fix", "section": "Fixed" },
+        { "type": "refactor", "section": "Changed" },
+        { "type": "perf", "section": "Changed" },
+        { "type": "security", "section": "Security" },
+        { "type": "revert", "section": "Changed" },
+        { "type": "docs", "section": "", "hidden": true },
+        { "type": "style", "section": "", "hidden": true },
+        { "type": "test", "section": "", "hidden": true },
+        { "type": "build", "section": "", "hidden": true },
+        { "type": "ci", "section": "", "hidden": true },
+        { "type": "chore", "section": "", "hidden": true }
+      ],
+      "extra-files": [
+        { "type": "generic", "path": "src/cli/appinfo.h" },
+        { "type": "generic", "path": "debian/msxbas2rom.1" }
+      ],
+      "pull-request-footer": "This PR was generated with Release Please.\n\nAssisted-by: release-please"
+    }
+  }
+}

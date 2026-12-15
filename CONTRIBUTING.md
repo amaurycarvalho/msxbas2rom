@@ -32,7 +32,9 @@ If you want to contribute code, please follow the **Inner Source** principles:
 - All changes must be submitted via **[Pull Request (PR)](https://github.com/amaurycarvalho/msxbas2rom/wiki/Contributing#-developer-quick-start-guide)**;
 - PRs should be linked to an existing [issue](https://github.com/amaurycarvalho/msxbas2rom/issues) (or include a clear explanation of the change);
 - Code should follow the project’s style guidelines and be tested before submission;
-- PRs will be reviewed before merging into the `master` branch.
+- PRs are squash-merged into `master`; `master` is protected and does not accept direct pushes;
+- PR titles must follow Conventional Commits because the squash commit subject drives automated release versioning;
+- Use `Co-authored-by:` only for human coauthors and `Assisted-by:` to credit tools or agents that assisted the work.
 
 #### 1️⃣ Project style guidelines
 
@@ -75,8 +77,9 @@ Follow this branch prefixes:
 - **Bugfix**: These branches are used to fix bugs in the code. Use the prefix bugfix/. For example, bugfix/header-styling;
 - **Hotfix**: These branches are made directly from the production branch to fix critical bugs in the production environment. Use the prefix hotfix/. For instance, hotfix/critical-security-issue;
 - **Chore/Maintenance**: These branches are used for refactoring purpose. For instance: chore/refactor-authentication-module;
-- **Documentation**: These branches are used to write, update, or fix documentation eg. the README.md file. Use the prefix docs/. For instance, docs/api-endpoints;
-- **Release**: These branches are used to prepare for a new production release. They allow for last-minute dotting of i’s and crossing t’s. Use the prefix release/. For example, release/v1.0.1.
+- **Documentation**: These branches are used to write, update, or fix documentation eg. the README.md file. Use the prefix docs/. For instance, docs/api-endpoints.
+
+Release branches are managed by release-please (`release-please--branches--master`) and are not created manually.
 
 Examples:
 
@@ -90,7 +93,6 @@ git checkout -b hotfix/issue-nn
 git checkout -b chore/refactor-authentication-module
 git checkout -b docs/update-readme
 git checkout -b docs/issue-nn
-git checkout -b release/v0.0.0.0
 ```
 
 Also, you can switch between branches with:
@@ -175,24 +177,45 @@ Mutation testing can be time-consuming and require significant processing. When 
 
 ```bash
 git add .
-git commit -am "change: Description of my changes"
+git commit -am "feat: Description of my changes"
 git push msxbas2rom your-branch-name
 ```
 
-Follow [Conventional prefixes](https://www.conventionalcommits.org/) for commits descriptions:
+Follow [Conventional Commits](https://www.conventionalcommits.org/) for commits and PR titles:
 
 - **feat**: for new features;
 - **fix**: for bug fixes;
 - **docs**: for documentation changes;
 - **test**: for adding/modifying tests;
 - **refactor**: for code improvements without feature changes;
+- **perf**: for performance improvements;
+- **security**: for security fixes;
+- **ci** or **build**: for pipeline, tooling, or build changes;
 - **chore**: for changes that do not modify the application's source code or tests, but rather maintain the development environment, tooling, or build process.
+
+Use `!` after the type or scope for breaking changes (for example `feat!: ...`).
 
 Example:
 
 `feat: add option to compile without BASIC interpreter`
 
+Releases are automated by release-please. Do not edit `CHANGELOG.md` or version metadata manually; release-please updates `CHANGELOG.md` and `app_version`, and package builds generate Debian/RPM metadata from the changelog.
+
 Then go to your GitHub fork repository page and open a **Pull Request** to the `master` branch of the original project.
+
+## Repository Release Settings (Maintainers)
+
+Configure these settings in the GitHub repository before enabling the release-please workflow:
+
+- **GitHub App**: create an app installed only on this repository; configure the `release-automation` environment with variable `RELEASE_APP_ID` (and `RELEASE_APP_CLIENT_ID` if needed) and secret `RELEASE_APP_PRIVATE_KEY`. Grant `Contents: Read and write`, `Pull requests: Read and write`, and `Issues: Read and write` only if release-please labels are used. Do not use a Personal Access Token (PAT).
+- **Branch protection for `master`**:
+  - Require pull requests before merging;
+  - Set `required_approving_review_count` to `0` for a single maintainer (or greater if multiple maintainers);
+  - Require status checks `commit-lint` and `quality-gate`;
+  - Require linear history;
+  - Block force pushes and direct pushes;
+  - Do not add the release-please GitHub App to any bypass list.
+- **Merge method**: allow Squash and Merge so the PR title becomes the Conventional Commit subject used by release-please.
 
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: git-branch-pr-lifecycle
-description: Keep Git branch and pull-request history consistent under the repository's Squash and Merge workflow. Load before creating a working branch, preparing or updating a pull request, rebasing or synchronizing with origin/main, diagnosing branch divergence or duplicated commits, completing a merge and starting the next task, reviewing other open pull requests, or recovering a branch whose changes were already squash-merged.
+description: Keep Git branch and pull-request history consistent under the repository's Squash and Merge workflow. Load before creating a working branch, preparing or updating a pull request, rebasing or synchronizing with origin/master, diagnosing branch divergence or duplicated commits, completing a merge and starting the next task, reviewing other open pull requests, or recovering a branch whose changes were already squash-merged.
 ---
 
 # Git Branch and Pull Request Lifecycle
@@ -8,10 +8,10 @@ description: Keep Git branch and pull-request history consistent under the repos
 Use this Skill to keep one branch and pull request aligned with the repository's
 Squash and Merge integration strategy. It prevents duplicated commits, stale
 ancestry, unnecessary rebases, and merge conflicts caused by continuing work
-from a branch whose commits were already squashed into `main`.
+from a branch whose commits were already squashed into `master`.
 
 The repository integrates pull requests with **Squash and merge only**. A squash
-merge creates a new commit on `main`; the original feature-branch commits are not
+merge creates a new commit on `master`; the original feature-branch commits are not
 necessarily ancestors of that new commit even when their changes are present.
 
 ## When to load this Skill
@@ -21,13 +21,13 @@ Load and follow this Skill when you:
 - create a new working branch for an OpenSpec change or an independent
   development task;
 - prepare a branch for pull-request creation or update an existing pull request;
-- rebase or otherwise synchronize a working branch with `origin/main`;
+- rebase or otherwise synchronize a working branch with `origin/master`;
 - diagnose branch divergence, duplicated commits, stale ancestry, or conflicts
   associated with Squash and Merge;
 - complete a pull-request merge and prepare the next development task;
 - review the impact of a merged pull request on other open pull requests;
 - recover from a branch that contains commits whose changes were already
-  incorporated into `main` through squash merging.
+  incorporated into `master` through squash merging.
 
 You do **not** need to load this Skill for ordinary Git operations during
 implementation, such as inspecting files, checking diffs, staging changes, or
@@ -43,14 +43,14 @@ implications; do not silently override the user or the policy.
    ```bash
    git fetch --prune origin
    ```
-2. Synchronize local `main` with `origin/main`:
+2. Synchronize local `master` with `origin/master`:
    ```bash
-   git switch main
-   git pull --ff-only origin main
+   git switch master
+   git pull --ff-only origin master
    ```
-3. Create the new branch from the latest `origin/main`:
+3. Create the new branch from the latest `origin/master`:
    ```bash
-   git switch -c <branch-name> origin/main
+   git switch -c <branch-name> origin/master
    ```
 4. Use one independent OpenSpec change or one coherent development task per
    branch and pull request.
@@ -68,17 +68,17 @@ Before treating a branch as ready for integration:
 1. Inspect the working tree, current branch, remote tracking information, and
    relevant pull-request state.
 2. Verify the branch contains only the intended changes.
-3. Synchronize with the latest `origin/main` by rebase when necessary:
+3. Synchronize with the latest `origin/master` by rebase when necessary:
    ```bash
    git fetch origin
-   git rebase origin/main
+   git rebase origin/master
    ```
    Do not create merge commits to synchronize a feature branch.
 4. Run the repository's applicable quality gates and OpenSpec validations, for
    example `make quality-gate` and
    `openspec validate <change> --strict`.
 5. Review the resulting diff. Confirm it contains the intended changes and does
-   not reintroduce changes already integrated into `main`.
+   not reintroduce changes already integrated into `master`.
 
 ## Published branch synchronization
 
@@ -87,7 +87,7 @@ When a published branch needs a history rewrite:
 1. Confirm the working tree is clean, or that all existing changes are safely
    preserved (for example, stashed or committed).
 2. Inspect whether other contributors or automation may be updating the branch.
-3. Rebase against the latest `origin/main`.
+3. Rebase against the latest `origin/master`.
 4. Update the published branch with:
    ```bash
    git push --force-with-lease
@@ -100,7 +100,7 @@ When a published branch needs a history rewrite:
 
 Because the repository uses Squash and merge:
 
-- A squash merge creates a new commit on `main`.
+- A squash merge creates a new commit on `master`.
 - The original feature-branch commits are not necessarily ancestors of that new
   commit, even when their changes have been incorporated.
 - Do not assume an already merged feature branch can be safely reused.
@@ -112,10 +112,10 @@ Because the repository uses Squash and merge:
 After a pull request is squash-merged, perform this sequence:
 
 1. Fetch the latest remote references.
-2. Update local `main` with fast-forward-only synchronization:
+2. Update local `master` with fast-forward-only synchronization:
    ```bash
-   git switch main
-   git pull --ff-only origin main
+   git switch master
+   git pull --ff-only origin master
    ```
 3. Verify the integrated branch's status.
 4. Remove the integrated local feature branch when it is safe to do so:
@@ -124,7 +124,7 @@ After a pull request is squash-merged, perform this sequence:
    ```
    Use force deletion only with explicit authorization.
 5. Inspect other open pull requests.
-6. Identify branches that have become outdated relative to the updated `main`.
+6. Identify branches that have become outdated relative to the updated `master`.
 7. Rebase affected branches only when necessary and safe.
 8. Use `--force-with-lease` for published branch updates after rebasing.
 
@@ -137,7 +137,7 @@ state; do not synchronize specifications from this Skill.
 Do not automatically rebase every open pull request after a merge.
 
 - First determine whether a branch actually needs synchronization with the
-  updated `main`.
+  updated `master`.
 - Rebase only the affected branches.
 - Confirm the operation is safe before rewriting a published branch.
 - Use `--force-with-lease` for published updates.

@@ -3,12 +3,16 @@ name: Build
 on:
   workflow_call:
 
+permissions: {}
+
 jobs:
   build-linux-x64:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - name: Installing dependencies
         run: |
           sudo apt-get update
@@ -22,19 +26,21 @@ jobs:
           make rpm
       - name: Preparing artifacts to upload
         run: |
-          mkdir -p dist          
+          mkdir -p dist
           mv bin/Release/msxbas2rom dist
       - name: Uploading artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: msxbas2rom-linux-x64-bin
           path: dist/*
 
   build-mac-x86_64:
     runs-on: macos-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - name: Installing dependencies
         run: |
           brew install argp-standalone
@@ -42,18 +48,20 @@ jobs:
         run: |
           make clean release
       - name: Uploading artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: msxbas2rom-mac-x86_64-bin
           path: bin/Release/msxbas2rom
 
   build-windows-x32:
     runs-on: windows-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - name: Installing dependencies
-        uses: egor-tensin/setup-mingw@v2.2.0
+        uses: egor-tensin/setup-mingw@84c781b557efd538dec66bde06988d81cd3138cf
         with:
           platform: x86
           version: 12.2.0.3042023
@@ -65,18 +73,20 @@ jobs:
         run: |
           make PARMS=-m32 clean release
       - name: Uploading artifact (32bits)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: msxbas2rom-windows-x32-bin
           path: bin/Release/msxbas2rom.exe
 
   build-windows-x64:
     runs-on: windows-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - name: Installing dependencies
-        uses: egor-tensin/setup-mingw@v2.2.0
+        uses: egor-tensin/setup-mingw@84c781b557efd538dec66bde06988d81cd3138cf
         with:
           platform: x64
           version: 12.2.0.3042023
@@ -84,7 +94,7 @@ jobs:
         run: |
           make PARMS=-m64 clean release
       - name: Uploading artifact (64bits)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: msxbas2rom-windows-x64-bin
           path: bin/Release/msxbas2rom.exe
