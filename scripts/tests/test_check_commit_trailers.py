@@ -54,6 +54,21 @@ class CommitTrailerTests(unittest.TestCase):
             ["fix: first change", "feat(ci): second change"],
         )
 
+    def test_trailers_only_validation_skips_subject(self):
+        self.assertEqual(
+            checker.validate_trailers(
+                "non conventional subject\n\nAssisted-by: opencode\n"
+            ),
+            [],
+        )
+
+    def test_trailers_only_validation_enforces_policy(self):
+        errors = checker.validate_trailers(
+            "fix: thing\n\n"
+            "Co-authored-by: GitHub Copilot <copilot@github.com>\n"
+        )
+        self.assertTrue(errors)
+
 
 if __name__ == "__main__":
     unittest.main()

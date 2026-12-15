@@ -7,11 +7,16 @@ Defines the automated CI/CD and release workflow: branch and pull-request valida
 ## ADDED Requirements
 
 ### Requirement: Branch pushes run lint and tests
-Every push to a non-protected branch SHALL run lint and tests, except pushes to `master` and `release-please--branches--master`, tag pushes, and branch deletions. The branch workflow SHALL use concurrency to avoid stale runs.
+Every push to a non-protected branch SHALL run lint and tests, except pushes to `master` and `release-please--branches--master`, tag pushes, branch deletions, and pushes to a branch that already has an open pull request. The branch workflow SHALL use concurrency to avoid stale runs.
 
-#### Scenario: Push to a feature branch
-- **WHEN** a commit is pushed to a feature branch other than `master` or `release-please--branches--master`
+#### Scenario: Push to a feature branch without an open PR
+- **WHEN** a commit is pushed to a feature branch other than `master` or `release-please--branches--master` and no open pull request exists for that branch
 - **THEN** the branch workflow SHALL run lint and tests
+
+#### Scenario: Push to a branch with an open PR
+- **WHEN** a commit is pushed to a branch that already has an open pull request targeting `master`
+- **THEN** the branch workflow SHALL skip lint and tests
+- **AND** the pull-request workflow SHALL validate the updated pull request
 
 #### Scenario: Push to excluded branch or deletion
 - **WHEN** the push targets `master` or `release-please--branches--master`, a tag, or deletes a branch

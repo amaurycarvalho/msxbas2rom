@@ -60,11 +60,8 @@ def trailers(message):
     return parsed
 
 
-def validate_message(message):
-    lines = message.splitlines()
-    if not lines:
-        return ["empty commit message"]
-    errors = validate_subject(lines[0])
+def validate_trailers(message):
+    errors = []
     for key, value in trailers(message):
         key_lower = key.lower()
         if key_lower == "co-authored-by":
@@ -81,6 +78,13 @@ def validate_message(message):
             if not value.strip():
                 errors.append("Assisted-by requires a tool or agent identifier")
     return errors
+
+
+def validate_message(message):
+    lines = message.splitlines()
+    if not lines:
+        return ["empty commit message"]
+    return validate_subject(lines[0]) + validate_trailers(message)
 
 
 def parse_commit_messages(output):
@@ -112,14 +116,17 @@ def main(argv=None):
     errors = []
     if args.title:
         errors.extend("title: %s" % error for error in validate_subject(args.title))
-    messages = list(args.message)
-    if args.rev_range:
-        messages.extend(commit_messages(args.rev_range))
-    for message in messages:
+    for message in args.message:
         subject = message.splitlines()[0] if message.splitlines() else ""
         errors.extend(
             "%s: %s" % (subject, error) for error in validate_message(message)
         )
+    if args.rev_range:
+        for message in commit_messages(args.rev_range):
+            subject = message.splitlines()[0] if message.splitlines() else ""
+            errors.extend(
+                "%s: %s" % (subject, error) for error in validate_trailers(message)
+            )
     if errors:
         for error in errors:
             print("ERROR: %s" % error)

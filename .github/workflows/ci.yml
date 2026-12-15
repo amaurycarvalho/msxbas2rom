@@ -21,14 +21,31 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
     steps:
+      - name: Check for open pull request
+        id: open_pr
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.ref_name }}
+        run: |
+          count="$(gh pr list --head "$HEAD_REF" --state open --json number --jq 'length')"
+          if [ "$count" -gt 0 ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Checkout
+        if: ${{ steps.open_pr.outputs.exists != 'true' }}
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - name: Linting
+        if: ${{ steps.open_pr.outputs.exists != 'true' }}
         env:
           CI: "true"
         run: make lint
       - name: Hardened unit testing
+        if: ${{ steps.open_pr.outputs.exists != 'true' }}
         run: make test-unit
 
   commit-lint:
