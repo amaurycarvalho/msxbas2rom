@@ -119,6 +119,43 @@ class PackagingMetadataTests(unittest.TestCase):
         self.assertNotIn("old entry", spec)
         self.assertIn(metadata.changelog_url("1.5.0"), spec)
 
+    def test_generate_is_deterministic_when_repeated(self):
+        first_version, first_date = metadata.generate(self.root)
+        first_debian = (self.root / "debian/changelog").read_text(encoding="utf-8")
+        first_spec = (
+            self.root / "rpmbuild/SPECS/msxbas2rom.spec"
+        ).read_text(encoding="utf-8")
+        second_version, second_date = metadata.generate(self.root)
+        second_debian = (self.root / "debian/changelog").read_text(encoding="utf-8")
+        second_spec = (
+            self.root / "rpmbuild/SPECS/msxbas2rom.spec"
+        ).read_text(encoding="utf-8")
+        self.assertEqual(first_version, second_version)
+        self.assertEqual(first_date, second_date)
+        self.assertEqual(first_debian, second_debian)
+        self.assertEqual(first_spec, second_spec)
+
+    def test_committed_packaging_metadata_matches_current_release(self):
+        root = SCRIPTS.parent
+        changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+        appinfo = (root / "src/cli/appinfo.h").read_text(encoding="utf-8")
+        control = (root / "debian/control").read_text(encoding="utf-8")
+        version, date_text = metadata.latest_release(changelog)
+        self.assertEqual(metadata.app_version(appinfo), version)
+        maintainer = metadata.maintainer(control)
+        debian = (root / "debian/changelog").read_text(encoding="utf-8")
+        spec = (
+            root / "rpmbuild/SPECS/msxbas2rom.spec"
+        ).read_text(encoding="utf-8")
+        self.assertEqual(
+            debian,
+            metadata.render_debian_changelog(version, date_text, maintainer),
+        )
+        self.assertEqual(
+            spec,
+            metadata.render_rpm_spec(spec, version, date_text, maintainer),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

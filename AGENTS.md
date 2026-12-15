@@ -2,6 +2,12 @@
 
 Consult `openspec/` folder for more information related this project, starting by `openspec/changes/import-existing-specs/specs/project-constitution/spec.md`. Skills provide specialized instructions and workflows for specific tasks.
 
+## Branch and Artifact Changes
+
+- Before creating or changing any project artifact, consult `.agents/skills/git-branch-pr-lifecycle/SKILL.md`.
+- Every repository change SHALL start on a new working branch created from the latest `master`; never create or edit artifacts, commit, or push directly on `master`.
+- Branch names SHALL follow `<type>/<short-description>` using an accepted Conventional Commit type.
+
 ## Tool Usage Rules
 
 **Prefer cocoindex-code semantic search over grep/glob for code understanding.**

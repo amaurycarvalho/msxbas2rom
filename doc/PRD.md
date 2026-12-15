@@ -109,8 +109,15 @@ Strategy/State plus Factory dispatch. See `doc/adr/ADR-001 MSXBAS2ROM.md` and
 - **Coverage:** ≥ 100% line coverage for medium/high criticality code,
   ≥ 90% for low criticality (overall target ≥ 85%).
 - **Versioning:** semantic versioning `MAJOR.MINOR.PATCH`, synced across
-  source, changelog, Debian, and RPM metadata by release-please and build-time
-  packaging metadata generation.
+  source, changelog, Debian, and RPM metadata by release-please. Committed
+  `debian/changelog` and `rpmbuild/SPECS/msxbas2rom.spec` single-entry packaging
+  metadata is synchronized in the release pull request by the release workflow
+  and regenerated at build time by `make debian` and `make rpm` as a safeguard.
+- **Branch workflow:** every repository change, including OpenSpec artifacts,
+  starts on a new working branch created from the latest `master`, never
+  directly on `master`. Consult `.agents/skills/git-branch-pr-lifecycle/SKILL.md`
+  before changing project artifacts and follow the `<type>/<short-description>`
+  branch naming convention.
 - **Security:** no `friend` keyword, no poorly understood third-party
   dependencies, security-by-design with vulnerability alerting.
 

@@ -37,3 +37,35 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           target-branch: master
+      - name: Check for open release pull request
+        id: release-pr
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          count="$(gh pr list --head "release-please--branches--master" --state open --json number --jq 'length')"
+          if [ "$count" -gt 0 ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Checkout release pull request branch
+        if: ${{ steps.release-pr.outputs.exists == 'true' }}
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: release-please--branches--master
+          token: ${{ steps.app-token.outputs.token }}
+          fetch-depth: 0
+      - name: Synchronize packaging metadata
+        if: ${{ steps.release-pr.outputs.exists == 'true' }}
+        run: |
+          python3 scripts/generate_packaging_metadata.py
+          if git diff --quiet -- debian/changelog rpmbuild/SPECS/msxbas2rom.spec; then
+            echo "Packaging metadata already synchronized."
+            exit 0
+          fi
+          git config user.name "msxbas2rom-release[bot]"
+          git config user.email "369555657+msxbas2rom-release[bot]@users.noreply.github.com"
+          git add debian/changelog rpmbuild/SPECS/msxbas2rom.spec
+          git commit -m "chore: sync packaging metadata"
+          git push origin HEAD:release-please--branches--master
