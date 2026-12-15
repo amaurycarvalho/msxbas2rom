@@ -55,6 +55,7 @@ jobs:
 
   quality-gate:
     name: quality-gate
+    needs: commit-lint
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     permissions:
