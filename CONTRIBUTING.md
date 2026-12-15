@@ -27,13 +27,15 @@ You don’t need to be a developer to help improve _MSXBAS2ROM_! Here are some v
 
 ### 👨‍🔧 For Developers
 
-If you want to contribute code, please follow the **Inner Source** principles:
+If you want to contribute code, please follow the **Inner Source** principles and these development rules:
 
 - All changes must be submitted via **[Pull Request (PR)](https://github.com/amaurycarvalho/msxbas2rom/wiki/Contributing#-developer-quick-start-guide)**;
 - PRs should be linked to an existing [issue](https://github.com/amaurycarvalho/msxbas2rom/issues) (or include a clear explanation of the change);
 - Code should follow the project’s style guidelines and be tested before submission;
-- PRs are squash-merged into `master`; `master` is protected and does not accept direct pushes;
-- PR titles must follow Conventional Commits because the squash commit subject drives automated release versioning;
+- `master` is protected: use PRs only, do not push directly, and ensure the required `commit-lint` and `quality-gate` checks pass;
+- Integrate PRs with **Squash and Merge** only, keeping `master` history linear (no merge commits);
+- Commits and PR titles must follow **Conventional Commits**. The PR title becomes the squash commit subject, so it drives release-please versioning and changelog entries;
+- Releases follow **Semantic Versioning** and **Keep a Changelog**; **release-please** automates version bumps, tags, GitHub Releases, and `CHANGELOG.md`, so do not manually edit release history or version metadata;
 - Use `Co-authored-by:` only for human coauthors and `Assisted-by:` to credit tools or agents that assisted the work.
 
 #### 1️⃣ Project style guidelines
@@ -42,7 +44,16 @@ We use .clang-format and .clang-tidy in this project to enforce style and do cod
 
 Also, we use [Doxygen notation](https://en.wikipedia.org/wiki/Doxygen) for inline documentation.
 
-#### 2️⃣ [Inner Source](https://en.wikipedia.org/wiki/Inner_source) Principles in Action
+#### 2️⃣ Architecture and Developer Guide
+
+New contributors should start with [Architecture and Developer Guide](doc/misc/architecture.md). It explains the layered architecture, the end-to-end compilation pipeline, how the Z80 kernel is built and packed into the ROM, and how to add or change MSX-BASIC statements and functions.
+
+Project specifications, requirements, and architectural decisions are maintained under `openspec/`:
+
+- `openspec/specs/<capability>/spec.md` — capability specifications;
+- `openspec/changes/` — active and archived changes with proposal, design, and task artifacts.
+
+#### 3️⃣ [Inner Source](https://en.wikipedia.org/wiki/Inner_source) Principles in Action
 
 - **Transparency**: All discussions, reviews, and design decisions happen in the open via GitHub PRs and Issues;
 - **Autonomy**: You can contribute directly without waiting for “permission,” as long as you follow the rules;
@@ -71,28 +82,33 @@ Now you have a repository where you have full write access.
 
 ### 3️⃣ Create a Branch for Your Work
 
-Follow this branch prefixes:
+Use `<type>/<short-description>` as the branch name, where `<type>` matches one of the Conventional Commit types accepted by `commitlint.config.mjs`:
 
-- **Feature**: These branches are used for developing new features. Use the prefix feature/. For instance, feature/login-system;
-- **Bugfix**: These branches are used to fix bugs in the code. Use the prefix bugfix/. For example, bugfix/header-styling;
-- **Hotfix**: These branches are made directly from the production branch to fix critical bugs in the production environment. Use the prefix hotfix/. For instance, hotfix/critical-security-issue;
-- **Chore/Maintenance**: These branches are used for refactoring purpose. For instance: chore/refactor-authentication-module;
-- **Documentation**: These branches are used to write, update, or fix documentation eg. the README.md file. Use the prefix docs/. For instance, docs/api-endpoints.
+- **feat/**: new features, for example `feat/login-system`;
+- **fix/**: bug fixes and urgent hotfixes, for example `fix/header-styling` or `fix/critical-security-issue`;
+- **docs/**: documentation changes, for example `docs/api-endpoints`;
+- **style/**: formatting changes that do not affect behavior;
+- **test/**: adding or modifying tests;
+- **refactor/**: code improvements without feature changes;
+- **perf/**: performance improvements;
+- **security/**: security fixes;
+- **build/** or **ci/**: pipeline, tooling, or build changes;
+- **chore/**: maintenance work;
+- **revert/**: reverting a previous change.
 
-Release branches are managed by release-please (`release-please--branches--master`) and are not created manually.
+Create one branch per coherent task from the latest `master`. Use a short kebab-case description, such as `feat/user-authentication` or `fix/issue-nn`. Use `fix/` and describe the critical fix in the Conventional Commit message.
+
+Branch names are for organization only: release-please derives version bumps and changelog entries from the Conventional Commit **PR title** (the squash commit subject), not from the branch name. Release branches are managed by release-please on `release-please--branches--master` and must not be created manually; releases are tagged `vMAJOR.MINOR.PATCH` by release-please.
 
 Examples:
 
 ```bash
-git checkout -b feature/user-authentication
-git checkout -b feature/issue-nn
-git checkout -b bugfix/fix-header-styling
-git checkout -b bugfix/issue-nn
-git checkout -b hotfix/security-patch
-git checkout -b hotfix/issue-nn
-git checkout -b chore/refactor-authentication-module
-git checkout -b docs/update-readme
-git checkout -b docs/issue-nn
+git switch -c feat/user-authentication
+git switch -c feat/issue-nn
+git switch -c fix/header-styling
+git switch -c fix/issue-nn
+git switch -c docs/update-readme
+git switch -c chore/refactor-authentication-module
 ```
 
 Also, you can switch between branches with:
@@ -175,47 +191,69 @@ Mutation testing can be time-consuming and require significant processing. When 
 
 ### 7️⃣ Submit Your Pull Request
 
+Commit your work and push your branch:
+
 ```bash
 git add .
-git commit -am "feat: Description of my changes"
-git push msxbas2rom your-branch-name
+git commit -m "feat: Description of my changes"
+git push origin your-branch-name
 ```
 
-Follow [Conventional Commits](https://www.conventionalcommits.org/) for commits and PR titles:
+Follow [Conventional Commits](https://www.conventionalcommits.org/) for every commit and PR title. Allowed types are:
 
 - **feat**: for new features;
 - **fix**: for bug fixes;
 - **docs**: for documentation changes;
-- **test**: for adding/modifying tests;
+- **style**: for formatting changes that do not affect behavior;
+- **test**: for adding or modifying tests;
 - **refactor**: for code improvements without feature changes;
 - **perf**: for performance improvements;
 - **security**: for security fixes;
 - **ci** or **build**: for pipeline, tooling, or build changes;
-- **chore**: for changes that do not modify the application's source code or tests, but rather maintain the development environment, tooling, or build process.
+- **chore**: for maintenance that does not modify the application's source code or tests;
+- **revert**: for reverting a previous change.
 
-Use `!` after the type or scope for breaking changes (for example `feat!: ...`).
+Use `!` after the type or scope for breaking changes (for example `feat!: ...`) and explain the breaking change in the commit footer with `BREAKING CHANGE: ...`.
 
 Example:
 
 `feat: add option to compile without BASIC interpreter`
 
-Releases are automated by release-please. Do not edit `CHANGELOG.md` or version metadata manually; release-please updates `CHANGELOG.md` and `app_version`, and package builds generate Debian/RPM metadata from the changelog.
+#### Commit trailers and attribution
+
+Use commit trailers to credit contributions:
+
+- `Co-authored-by: Name <email>` only for **human coauthors**;
+- `Assisted-by: <tool-or-agent>` for **tools or AI agents** that assisted the work, such as `Assisted-by: opencode`.
+
+Do not use `Co-authored-by:` for tools or agents. CI validates the PR title, commit messages, and attribution trailers; invalid messages fail the `commit-lint` check.
+
+Example:
+
+```text
+feat(compiler): add option to compile without BASIC interpreter
+
+Assisted-by: opencode
+```
+
+#### Squash and Merge and linear history
+
+- `master` is protected and accepts changes only through pull requests;
+- PRs are integrated with **Squash and Merge** only; merge commits and direct pushes are not allowed, keeping `master` history linear;
+- The **PR title becomes the squash commit subject**, so it must follow Conventional Commits and describe the whole change;
+- Required status checks `commit-lint` and `quality-gate` must pass before merge;
+- Keep your branch up to date by rebasing onto `origin/master` instead of merging `master` into your branch.
+
+#### Semantic Versioning, Keep a Changelog, and release-please
+
+- Releases follow **Semantic Versioning** (`MAJOR.MINOR.PATCH`) and are tagged `vMAJOR.MINOR.PATCH`. Breaking changes bump `MAJOR`, `feat` changes bump `MINOR`, and `fix` changes bump `PATCH`;
+- `CHANGELOG.md` follows **Keep a Changelog** (`Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`) and is generated by **release-please** from Conventional Commits;
+- release-please maps `feat` to `Added`, `fix` to `Fixed`, `refactor`/`perf`/`revert` to `Changed`, and `security` to `Security`; `docs`, `style`, `test`, `build`, `ci`, and `chore` are hidden from the changelog;
+- After a PR is merged to `master`, release-please opens or updates a release PR on `release-please--branches--master`. Merging that release PR creates the version tag and GitHub Release, and the build workflows publish the release assets;
+- Do not create release branches, tags, or GitHub Releases manually, and do not manually edit `CHANGELOG.md` for release entries. `CHANGELOG-ARCHIVE.md` remains historical and is not updated by release-please;
+- Do not manually edit version metadata managed by release-please, including `app_version` in `src/cli/appinfo.h`, `.release-please-manifest.json`, and the man page version. Debian and RPM changelog metadata are generated at build time from the latest `CHANGELOG.md` entry; `info_history` uses fixed indicative text with the versioned `CHANGELOG.md` URL.
 
 Then go to your GitHub fork repository page and open a **Pull Request** to the `master` branch of the original project.
-
-## Repository Release Settings (Maintainers)
-
-Configure these settings in the GitHub repository before enabling the release-please workflow:
-
-- **GitHub App**: create an app installed only on this repository; configure the `release-automation` environment with variable `RELEASE_APP_ID` (and `RELEASE_APP_CLIENT_ID` if needed) and secret `RELEASE_APP_PRIVATE_KEY`. Grant `Contents: Read and write`, `Pull requests: Read and write`, and `Issues: Read and write` only if release-please labels are used. Do not use a Personal Access Token (PAT).
-- **Branch protection for `master`**:
-  - Require pull requests before merging;
-  - Set `required_approving_review_count` to `0` for a single maintainer (or greater if multiple maintainers);
-  - Require status checks `commit-lint` and `quality-gate`;
-  - Require linear history;
-  - Block force pushes and direct pushes;
-  - Do not add the release-please GitHub App to any bypass list.
-- **Merge method**: allow Squash and Merge so the PR title becomes the Conventional Commit subject used by release-please.
 
 ---
 

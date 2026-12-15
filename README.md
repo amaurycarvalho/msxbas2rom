@@ -67,7 +67,7 @@ Project specifications, requirements, and architectural decisions are maintained
 
 ### 🧑‍💻 DEVELOPER ONBOARDING
 
-New contributors should start with [Architecture and Developer Guide](doc/misc/architecture.md). It explains the layered architecture, the end-to-end compilation pipeline, how the Z80 kernel is built and packed into the ROM, and how to add or change MSX-BASIC statements and functions.
+Want to contribute as a developer? See [CONTRIBUTING.md](CONTRIBUTING.md) for the developer guide, architecture overview, local build and test workflow, commit conventions, and release process.
 
 ### ❤️ SUPPORT THE PROJECT!
 
