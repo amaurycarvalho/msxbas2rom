@@ -15,7 +15,10 @@ MONTHS = (
 )
 
 RELEASE_PATTERN = re.compile(
-    r"^## \[(?P<version>\d+\.\d+\.\d+)\] - (?P<date>\d{4}-\d{2}-\d{2})\s*$",
+    r"^## \[(?P<version>\d+\.\d+\.\d+)\]"
+    r"(?:\([^)]*\))?"
+    r"\s+(?:-\s+|\()?"
+    r"(?P<date>\d{4}-\d{2}-\d{2})\)?\s*$",
     re.MULTILINE,
 )
 APP_VERSION_PATTERN = re.compile(
@@ -30,7 +33,8 @@ def latest_release(changelog_text):
     match = RELEASE_PATTERN.search(changelog_text)
     if not match:
         raise ValueError(
-            "CHANGELOG.md has no release heading in '## [X.Y.Z] - YYYY-MM-DD' format"
+            "CHANGELOG.md has no release heading in supported Keep a Changelog "
+            "or release-please format"
         )
     version = match.group("version")
     date_text = match.group("date")

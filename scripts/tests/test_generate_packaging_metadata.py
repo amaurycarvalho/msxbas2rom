@@ -67,6 +67,13 @@ class PackagingMetadataTests(unittest.TestCase):
         self.assertEqual(version, "1.5.0")
         self.assertEqual(date_text, "2026-10-29")
 
+    def test_latest_release_accepts_release_please_heading(self):
+        version, date_text = metadata.latest_release(
+            "## [1.5.0](https://github.com/o/r/compare/v1.4.3...v1.5.0) (2026-12-15)\n"
+        )
+        self.assertEqual(version, "1.5.0")
+        self.assertEqual(date_text, "2026-12-15")
+
     def test_version_mismatch_fails(self):
         write(
             self.root,
