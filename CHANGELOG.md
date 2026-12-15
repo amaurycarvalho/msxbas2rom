@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with a MAJOR.MINOR.PATCH scheme.
 
+## [1.5.0](https://github.com/amaurycarvalho/msxbas2rom/compare/v1.4.3...v1.5.0) (2026-12-15)
+
+
+### Added
+
+* **ci:** adopt release-please CI/CD automation ([#22](https://github.com/amaurycarvalho/msxbas2rom/issues/22)) ([6c96855](https://github.com/amaurycarvalho/msxbas2rom/commit/6c968555d5fb2fa07d5633ce142617c853314fbc))
+
 ## [1.4.3.0] - 2026-10-29
 
 ### [2026-10-29-fix-konami-megarom-boot-mapping](openspec/changes/archive/2026-10-29-fix-konami-megarom-boot-mapping) Fix Konami4/KonamiSCC MegaROM boot mapping on MSX turbo R
