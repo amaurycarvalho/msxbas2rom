@@ -15,7 +15,7 @@
  * from CHANGELOG.md and app_version. Releases are created from PRs merged into
  * master using Squash and Merge.
  */
-#define app_version "1.4.3" // x-release-please-version
+#define app_version "1.5.0" // x-release-please-version
 
 //! @brief Header information
 const char* info_header = R"(MSXBAS2ROM - MSX-BASIC TO ROM COMPILER
