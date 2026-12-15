@@ -110,37 +110,32 @@ Given / When / Then
 - **WHEN** a new user story is created
 - **THEN** it SHALL include all five required sections: story, acceptance criteria, BDD scenarios, technical specification, and references
 
-### Requirement: Follow semantic versioning
-The system SHALL use semantic versioning (MAJOR.MINOR.PATCH.BUILD) with the version constant in `src/cli/appinfo.h` replicated in CHANGELOG.md, debian/changelog, and rpmbuild/SPECS/msxbas2rom.spec.
+### Requirement: Follow semantic versioning with release-please
+The system SHALL use semantic versioning (MAJOR.MINOR.PATCH) with the version constant in `src/cli/appinfo.h` updated by release-please and replicated in `CHANGELOG.md`, `debian/changelog`, and `rpmbuild/SPECS/msxbas2rom.spec`.
 
-Changelog documentation is automated by the `openspec-changelog` skill (see `openspec/specs/governance/spec.md`). No agent SHALL manually edit CHANGELOG.md, CHANGELOG-ARCHIVE.md, debian/changelog, rpm spec %changelog, or info_history for release history purposes.
+Changelog and release metadata automation is defined by `openspec/specs/changelog-format/spec.md` and `openspec/specs/ci-cd/spec.md`. No agent SHALL manually edit release history for versioning purposes.
 
 #### Scenario: Version is consistent across all files
-- **WHEN** `app_version` in `src/cli/appinfo.h` is updated
-- **THEN** CHANGELOG.md, debian/changelog, and rpmbuild/SPECS/msxbas2rom.spec SHALL reflect the same version
+- **WHEN** release-please updates `app_version` in `src/cli/appinfo.h`
+- **THEN** CHANGELOG.md, debian/changelog, and rpmbuild/SPECS/msxbas2rom.spec SHALL reflect the same X.Y.Z version in the release
+- **AND** Debian and RPM packaging metadata SHALL be generated at build time from the release metadata
 
-#### Scenario: Changelog is updated by skill
+#### Scenario: Release is automated by release-please
 - **WHEN** a release is created
-- **THEN** the `openspec-changelog` skill SHALL handle all changelog-related file updates
-- **AND** no agent SHALL edit those files directly
+- **THEN** release-please SHALL handle the version bump and changelog update
+- **AND** no agent SHALL edit release metadata files directly
 
-### Requirement: Tag releases with git branches
-New releases SHALL be tagged and registered as a new branch on the repository following the procedure below and in CONTRIBUTING.md.
+### Requirement: Tag releases with release-please
+New releases SHALL be tagged `vMAJOR.MINOR.PATCH` by release-please when the release pull request is merged into `master`. The manual procedure for creating `release/v*` branches and pushing tags SHALL be retired.
 
-Release procedure:
-```
-git tag -a v0.0.0.0 -m "Release 0.0.0.0" && git push origin --tags
-git checkout -b release/v0.0.0.0
-git push origin release/v0.0.0.0
-git switch master
-```
+#### Scenario: Release pull request is merged
+- **WHEN** the release-please pull request is merged into `master`
+- **THEN** release-please SHALL create the tag `vMAJOR.MINOR.PATCH` and the GitHub Release
+- **AND** no `release/vX.Y.Z` branch SHALL be created
 
-#### Scenario: Release is properly tagged
-- **WHEN** a new release is created
-- **THEN** a git tag `vMAJOR.MINOR.PATCH.BUILD` is created and pushed
-- **AND** a branch `release/vMAJOR.MINOR.PATCH.BUILD` is created
-- **AND** the tag follows semantic versioning rules
-- **AND** `CONTRIBUTING.md` is consulted for the full release procedure
+#### Scenario: Historical tags remain unchanged
+- **WHEN** the new release flow starts
+- **THEN** existing historical tags in the `vX.Y.Z.W` format SHALL remain untouched
 
 ### Requirement: Application dependencies are composed explicitly
 
