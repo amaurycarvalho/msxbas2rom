@@ -18,7 +18,7 @@
 ## 4. Verification and pull request
 
 - [x] 4.1 Run `openspec validate sync-packaging-metadata-with-release --strict` and `python3 -m unittest discover -s scripts/tests`; verify both commands pass.
-- [ ] 4.2 Open a `chore` pull request from the working branch to `master` and verify commit-lint and the full quality gate pass; verify the pull request source is the working branch and contains only the intended changes.
+- [x] 4.2 Open a `chore` pull request from the working branch to `master` and verify commit-lint and the full quality gate pass; verify the pull request source is the working branch and contains only the intended changes.
 
 ## Workflow follow-up
 
