@@ -1,76 +1,57 @@
 name: Release
 
 on:
-  workflow_call:
+  release:
+    types: [published]
+
+permissions: {}
 
 jobs:
-  release:
+  build:
+    name: Build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build.yml
+
+  publish:
+    name: Publish release assets
+    needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          fetch-depth: 0 # Ensure tags are available
-      - name: Determine release version
-        id: get_version
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            VERSION="${GITHUB_REF#refs/tags/}"
-            PRERELEASE=false
-          else
-            VERSION="dev-$(date +%Y%m%d%H%M)-unstable"
-            PRERELEASE=true
-          fi
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "prerelease=$PRERELEASE" >> $GITHUB_OUTPUT
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       - name: Preparing distribution folder
+        env:
+          TAG_NAME: ${{ github.event.release.tag_name }}
         run: |
           mkdir -p dist
-      - name: Preparing Linux .DEB package artifact
-        run: |
           mv msxbas2rom-linux-x64-bin/*.deb dist
-      - name: Preparing Linux .RPM package artifact
-        run: |
           mv msxbas2rom-linux-x64-bin/*.rpm dist
-      - name: Packing Linux binary artifact (x64)
-        run: |
           tar cvzf \
-            dist/msxbas2rom-${{ steps.get_version.outputs.version }}-linux-x64-bin.tar.gz \
+            "dist/msxbas2rom-${TAG_NAME}-linux-x64-bin.tar.gz" \
             msxbas2rom-linux-x64-bin/msxbas2rom
           zip --junk-paths \
-            dist/msxbas2rom-${{ steps.get_version.outputs.version }}-linux-x64-bin.zip \
+            "dist/msxbas2rom-${TAG_NAME}-linux-x64-bin.zip" \
             msxbas2rom-linux-x64-bin/msxbas2rom
-      - name: Packing macOS binary artifact (x86_64)
-        run: |
-          sudo apt-get install genisoimage
+          sudo apt-get update
+          sudo apt-get install -y genisoimage
           genisoimage -V msxbas2rom -D -R -apple -no-pad \
-            -o dist/msxbas2rom-${{ steps.get_version.outputs.version }}-mac-x86_64-bin.dmg \
+            -o "dist/msxbas2rom-${TAG_NAME}-mac-x86_64-bin.dmg" \
             msxbas2rom-mac-x86_64-bin
-          cd dist
-          gzip -k msxbas2rom-${{ steps.get_version.outputs.version }}-mac-x86_64-bin.dmg
-          cd ..
+          gzip -k "dist/msxbas2rom-${TAG_NAME}-mac-x86_64-bin.dmg"
           zip --junk-paths \
-            dist/msxbas2rom-${{ steps.get_version.outputs.version }}-mac-x86_64-bin.zip \
+            "dist/msxbas2rom-${TAG_NAME}-mac-x86_64-bin.zip" \
             msxbas2rom-mac-x86_64-bin/*
-      - name: Packing Windows binary artifact (x32)
-        run: |
           zip --junk-paths \
-            dist/msxbas2rom-${{ steps.get_version.outputs.version }}-windows-x32-bin.zip \
+            "dist/msxbas2rom-${TAG_NAME}-windows-x32-bin.zip" \
             msxbas2rom-windows-x32-bin/*
-      - name: Packing Windows binary artifact (x64)
-        run: |
           zip --junk-paths \
-            dist/msxbas2rom-${{ steps.get_version.outputs.version }}-windows-x64-bin.zip \
+            "dist/msxbas2rom-${TAG_NAME}-windows-x64-bin.zip" \
             msxbas2rom-windows-x64-bin/*
-      - name: Create release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.get_version.outputs.version }}
-          name: "Release ${{ steps.get_version.outputs.version }}"
-          files: dist/*
-          prerelease: ${{ steps.get_version.outputs.prerelease }}
-          body_path: CHANGELOG.md
+      - name: Upload release assets
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG_NAME" dist/* --clobber

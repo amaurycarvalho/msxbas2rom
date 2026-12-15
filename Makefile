@@ -332,6 +332,8 @@ debian:
 	@echo "🧹 Cleaning debian artifacts..."
 	@mkdir -p $(DIST_DIR)
 	@rm -f $(DIST_DIR)/*.deb
+	@echo "📝 Generating packaging metadata..."
+	@python3 scripts/generate_packaging_metadata.py
 	@echo "📦 Building Debian package..."
 	@debuild -us -uc -b -tc
 	@mv $(DEB_DIR)/$(DEB_PACKAGE) $(DIST_DIR)/
@@ -351,6 +353,8 @@ rpm:
 	@rm -f $(DIST_DIR)/*.rpm
 	@rm -rf $(RPM_DIR)
 	@mkdir -p $(RPM_SOURCES)
+	@echo "📝 Generating packaging metadata..."
+	@python3 scripts/generate_packaging_metadata.py
 	@echo "📦 Building RPM package..."
 	@tar czvf msxbas2rom.tar.gz $(BINDIR_RELEASE)
 	@mv msxbas2rom.tar.gz $(RPM_SOURCES)/

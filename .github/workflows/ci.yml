@@ -2,51 +2,81 @@ name: CI Quality Gate & Unit Testing
 
 on:
   push:
-    branches: ["**"]
+    branches-ignore:
+      - master
+      - release-please--branches--master
   pull_request:
     branches: ["master"]
-  workflow_dispatch:
-    inputs:
-      branch_name:
-        description: "Branch to run the workflow on"
-        required: true
-        default: "master"
-  workflow_call:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  ci-unit-testing:
+  branch-checks:
+    name: branch-checks
+    if: ${{ github.event_name == 'push' && !github.event.deleted }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - name: Linting
+        env:
+          CI: "true"
+        run: make lint
       - name: Hardened unit testing
-        run: |
-          make test-unit
-      - name: Sanitizer unit testing
-        run: |
-          make test-sanitize
+        run: make test-unit
 
-  ci-quality-gate:
+  commit-lint:
+    name: commit-lint
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+      - name: Lint commits
+        uses: wagoid/commitlint-github-action@b948419dd99f3fd78a6548d48f94e3df7f6bf3ed
+        with:
+          configFile: commitlint.config.mjs
+      - name: Validate PR title and attribution trailers
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/check_commit_trailers.py --title "$PR_TITLE" --rev-range "$BASE_SHA..HEAD"
+
+  quality-gate:
+    name: quality-gate
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y gcovr pasmo
       - name: Linting
-        run: |
-          make lint
+        env:
+          CI: "true"
+        run: make lint
       - name: Architecture boundary check
-        run: |
-          make test-architecture
+        run: make test-architecture
       - name: Unit testing with coverage
-        run: |
-          make test-coverage
+        run: make test-coverage
       - name: Kernel testing
-        run: |
-          make test-kernel
+        run: make test-kernel
       - name: Integration testing
-        run: |
-          make test-integration
+        run: make test-integration
+      - name: Sanitizer unit testing
+        run: make test-sanitize

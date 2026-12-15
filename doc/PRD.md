@@ -108,8 +108,9 @@ Strategy/State plus Factory dispatch. See `doc/adr/ADR-001 MSXBAS2ROM.md` and
 - **Portability:** builds and runs on Linux, Windows, and macOS.
 - **Coverage:** ≥ 100% line coverage for medium/high criticality code,
   ≥ 90% for low criticality (overall target ≥ 85%).
-- **Versioning:** semantic versioning `MAJOR.MINOR.PATCH.BUILD`, synced across
-  source, changelog, Debian, and RPM metadata.
+- **Versioning:** semantic versioning `MAJOR.MINOR.PATCH`, synced across
+  source, changelog, Debian, and RPM metadata by release-please and build-time
+  packaging metadata generation.
 - **Security:** no `friend` keyword, no poorly understood third-party
   dependencies, security-by-design with vulnerability alerting.
 
