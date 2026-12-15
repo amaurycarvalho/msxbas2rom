@@ -83,25 +83,33 @@ The system SHALL consult `openspec/changes/` for the project roadmap and current
 - **AND** archived changes in `openspec/changes/archive/` SHALL be consulted for completed work
 
 ### Requirement: Every change must be associated with a release
-Every change SHALL be associated with a target release version (e.g., `1.0.0.0`). The release MUST be captured during the explore or propose phase — if the user does not specify it, the agent SHALL ask.
+Every change SHALL be associated with a target release version (e.g., `1.5.0`). The release MUST be captured during the explore or propose phase — if the user does not specify it, the agent SHALL ask.
 
 #### Scenario: Release is captured during planning
 - **WHEN** exploring or proposing a new change
 - **THEN** the agent SHALL confirm the target release version with the user
 - **AND** if the user does not provide it, the agent SHALL ask before proceeding
 
-### Requirement: Changelog documentation is automated by openspec-changelog skill
-The `openspec-changelog` skill (`.opencode/skills/openspec-changelog/SKILL.md`) SHALL be the SOLE mechanism for updating changelog-related files, run automatically whenever a change is archived via `openspec-archive-change`. It SHALL update `CHANGELOG.md`, `CHANGELOG-ARCHIVE.md`, `debian/changelog`, the RPM spec `%changelog`, and `src/cli/appinfo.h` `info_history`. No agent SHALL manually edit these files; if the skill fails, the agent SHALL warn the user and offer to run it manually.
+### Requirement: Release documentation is automated by release-please
+Release documentation SHALL be automated by release-please from Conventional Commits. The manual skills `release-version`, `release-push`, and `changelog` SHALL be removed and SHALL NOT be used for versioning or release creation. No agent SHALL manually edit `CHANGELOG.md` for release history.
 
-#### Scenario: Changelog is updated by skill on archive
-- **WHEN** a change is archived via `openspec-archive-change`
-- **THEN** the `openspec-changelog` skill SHALL be invoked automatically after the archive completes
-- **AND** if it fails, a warning SHALL be displayed but the archive SHALL NOT be reverted
+#### Scenario: Manual release skills are not used
+- **WHEN** a release is prepared or published
+- **THEN** release-please SHALL create the release pull request, tag, and GitHub Release
+- **AND** `release-version`, `release-push`, and `changelog` SHALL NOT be invoked
 
-#### Scenario: Agent never manually edits changelog files
-- **WHEN** an agent needs to update CHANGELOG.md, CHANGELOG-ARCHIVE.md, debian/changelog, rpm spec, or info_history for release purposes
-- **THEN** the agent SHALL NOT edit these files directly
-- **AND** SHALL run the `/opsx-changelog` command instead
+#### Scenario: Agent does not manually edit release history
+- **WHEN** an agent needs to update release history
+- **THEN** it SHALL rely on release-please generated `CHANGELOG.md`
+- **AND** it SHALL NOT manually edit `CHANGELOG.md` for release entries
+
+### Requirement: Packaging release metadata is build-generated
+Debian and RPM changelog metadata and `info_history` SHALL be generated according to the `changelog-format` specification rather than maintained as manual release history. The build SHALL format dates and compose release URLs deterministically.
+
+#### Scenario: Packaging metadata is generated
+- **WHEN** a Debian or RPM package is built
+- **THEN** the packaging target SHALL generate the single changelog entry from the latest `CHANGELOG.md` release
+- **AND** `info_history` SHALL compose its release URL from `app_version`
 
 ### Requirement: Run builds and tests asynchronously
 The project has **278 `.cpp` source files** and a full build (`make release` or `make debug`) can take **several minutes**. To avoid timeouts and blocking the agent, all compilation and test commands SHALL be run asynchronously via the Task tool or in background processes. Direct synchronous compilation of the full tree SHALL be avoided.

@@ -35,8 +35,8 @@
 - [x] 5.1 Run `openspec validate adopt-release-please-ci-cd --strict` and verify the change validates.
 - [x] 5.2 Run `python3 -m unittest discover -s scripts/tests` and verify all script tests pass.
 - [x] 5.3 Run `make test-architecture` and verify architecture checks pass.
-- [ ] 5.4 Open a test pull request on the implementation branch and verify branch checks, commit-lint, and the full quality gate behave as specified; verify no release workflow runs before a release exists.
-- [ ] 5.5 Verify release-please with a dry run or test release PR that the first proposed version is `1.5.0`, the tag pattern is `vX.Y.Z`, and `CHANGELOG.md` receives Keep a Changelog sections.
+- [x] 5.4 Open a test pull request on the implementation branch and verify branch checks, commit-lint, and the full quality gate behave as specified; verify no release workflow runs before a release exists.
+- [x] 5.5 Verify release-please with a dry run or test release PR that the first proposed version is `1.5.0`, the tag pattern is `vX.Y.Z`, and `CHANGELOG.md` receives Keep a Changelog sections.
 
 ## Workflow follow-up
 
