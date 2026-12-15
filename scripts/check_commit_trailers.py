@@ -83,11 +83,19 @@ def validate_message(message):
     return errors
 
 
+def parse_commit_messages(output):
+    return [
+        message.strip("\r\n")
+        for message in output.split("\0")
+        if message.strip()
+    ]
+
+
 def commit_messages(rev_range):
     output = subprocess.check_output(
-        ["git", "log", "--no-merges", "--format=%B%x00", rev_range], text=True
+        ["git", "log", "--no-merges", "--format=%x00%B", rev_range], text=True
     )
-    return [message for message in output.split("\0") if message.strip()]
+    return parse_commit_messages(output)
 
 
 def main(argv=None):

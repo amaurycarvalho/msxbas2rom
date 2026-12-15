@@ -45,6 +45,15 @@ class CommitTrailerTests(unittest.TestCase):
         errors = checker.validate_subject("wip: something")
         self.assertTrue(any("unsupported commit type" in error for error in errors))
 
+    def test_multiple_commit_messages_keep_subject_lines(self):
+        messages = checker.parse_commit_messages(
+            "\0fix: first change\n\n\0feat(ci): second change\n"
+        )
+        self.assertEqual(
+            [message.splitlines()[0] for message in messages],
+            ["fix: first change", "feat(ci): second change"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
