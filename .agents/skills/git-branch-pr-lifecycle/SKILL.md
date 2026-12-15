@@ -1,6 +1,6 @@
 ---
 name: git-branch-pr-lifecycle
-description: Keep Git branch and pull-request history consistent under the repository's Squash and Merge workflow. Load before creating a working branch, preparing or updating a pull request, rebasing or synchronizing with origin/master, diagnosing branch divergence or duplicated commits, completing a merge and starting the next task, reviewing other open pull requests, or recovering a branch whose changes were already squash-merged.
+description: Keep Git branch and pull-request history consistent under the repository's Squash and Merge workflow. Must be consulted before any project artifact change and loaded before creating a working branch, preparing or updating a pull request, rebasing or synchronizing with origin/master, diagnosing branch divergence or duplicated commits, completing a merge and starting the next task, reviewing other open pull requests, or recovering a branch whose changes were already squash-merged.
 ---
 
 # Git Branch and Pull Request Lifecycle
@@ -16,8 +16,16 @@ necessarily ancestors of that new commit even when their changes are present.
 
 ## When to load this Skill
 
+This Skill SHALL always be consulted whenever project artifacts need to be
+created or changed, before any branch or file edit. If the working tree is on
+`master`, use this Skill to create and switch to a new working branch from the
+latest `master` before touching any artifact; never create or modify artifacts
+directly on `master`.
+
 Load and follow this Skill when you:
 
+- create or change any project artifact (OpenSpec change artifacts, source,
+  documentation, workflow, or packaging metadata) and need a working branch;
 - create a new working branch for an OpenSpec change or an independent
   development task;
 - prepare a branch for pull-request creation or update an existing pull request;
@@ -29,9 +37,11 @@ Load and follow this Skill when you:
 - recover from a branch that contains commits whose changes were already
   incorporated into `master` through squash merging.
 
-You do **not** need to load this Skill for ordinary Git operations during
-implementation, such as inspecting files, checking diffs, staging changes, or
-committing work, unless one of the situations above applies.
+Once you are on an appropriate working branch and handling ordinary Git
+operations during implementation, such as inspecting files, checking diffs,
+staging changes, or committing work, you do **not** need to reload this Skill,
+unless one of the situations above applies. Artifact changes made while on
+`master` always require consulting this Skill first.
 
 If a user explicitly requests a different workflow, follow the user's
 instruction. Identify any conflict with this repository policy and explain the
