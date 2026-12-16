@@ -320,7 +320,8 @@ mutation-run: mutation-build
 		--no-test-output \
 		--ld-search-path /lib/x86_64-linux-gnu:/lib64 \
 		"$(abspath $(MUTATION_OUT))" \
-		--test-suite-exclude=Slow
+		--test-suite-exclude=Slow \
+		--in-process
 	@echo "✅ Mutation tests completed. Report saved to $(MUTATION_REPORT)"
 
 mutation-check:
