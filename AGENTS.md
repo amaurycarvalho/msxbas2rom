@@ -7,6 +7,7 @@ Consult `openspec/` folder for more information related this project, starting b
 - Before creating or changing any project artifact, consult `.agents/skills/git-branch-pr-lifecycle/SKILL.md`.
 - Every repository change SHALL start on a new working branch created from the latest `master`; never create or edit artifacts, commit, or push directly on `master`.
 - Branch names SHALL follow `<type>/<short-description>` using an accepted Conventional Commit type.
+- Agents SHALL NOT open or update a pull request automatically; explicit user approval SHALL be requested before creating, pushing to, or updating any PR.
 
 ## Tool Usage Rules
 
