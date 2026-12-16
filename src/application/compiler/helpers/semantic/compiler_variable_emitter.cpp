@@ -17,6 +17,8 @@
 #include "logger.h"
 
 bool CompilerVariableEmitter::addVarAddress(shared_ptr<ActionNode> action) {
+  auto context = contextRef.lock();
+  if (!context) return false;
   auto& cpu = *context->getCpu();
   shared_ptr<Lexeme> lexeme, lexeme1, lexeme2;
   shared_ptr<ActionNode> action1, action2;
@@ -284,6 +286,8 @@ bool CompilerVariableEmitter::addVarAddress(shared_ptr<ActionNode> action) {
 }
 
 void CompilerVariableEmitter::addTempStr(bool atHL) {
+  auto context = contextRef.lock();
+  if (!context) return;
   auto& cpu = *context->getCpu();
   if (atHL) {
     // call GET_NEXT_TEMP_STRING_ADDRESS
@@ -299,6 +303,8 @@ void CompilerVariableEmitter::addTempStr(bool atHL) {
 }
 
 bool CompilerVariableEmitter::addAssignment(shared_ptr<ActionNode> action) {
+  auto context = contextRef.lock();
+  if (!context) return false;
   auto& cpu = *context->getCpu();
   if (action->lexeme->type == Lexeme::type_keyword) {
     if (action->lexeme->value == "TIME") {
@@ -416,6 +422,6 @@ bool CompilerVariableEmitter::addAssignment(shared_ptr<ActionNode> action) {
 
 CompilerVariableEmitter::CompilerVariableEmitter(
     shared_ptr<CompilerContext> context)
-    : context(context) {}
+    : contextRef(context) {}
 
 CompilerVariableEmitter::~CompilerVariableEmitter() = default;

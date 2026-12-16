@@ -14,6 +14,7 @@ struct McpToolOutcome {
   bool isError;
   nlohmann::json structuredContent;
   std::string message;
+  std::vector<nlohmann::json> extraContent;
 
   McpToolOutcome() : isError(false), structuredContent(nlohmann::json::object()) {}
 };

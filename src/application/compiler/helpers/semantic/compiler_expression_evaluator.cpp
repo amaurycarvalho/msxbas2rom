@@ -22,13 +22,15 @@
 
 CompilerExpressionEvaluator::CompilerExpressionEvaluator(
     shared_ptr<CompilerContext> context)
-    : context(context) {
+    : contextRef(context) {
   functionFactory = make_shared<CompilerFunctionStrategyFactory>();
 }
 
 CompilerExpressionEvaluator::~CompilerExpressionEvaluator() = default;
 
 int CompilerExpressionEvaluator::evalExpression(shared_ptr<ActionNode> action) {
+  auto context = contextRef.lock();
+  if (!context) return Lexeme::subtype_unknown;
   auto& cpu = *context->getCpu();
   auto& fixup = *context->getFixupResolver();
   auto& variable = *context->getVariableEmitter();
@@ -157,6 +159,8 @@ int CompilerExpressionEvaluator::evalExpression(shared_ptr<ActionNode> action) {
 }
 
 int CompilerExpressionEvaluator::evalOperator(shared_ptr<ActionNode> action) {
+  auto context = contextRef.lock();
+  if (!context) return Lexeme::subtype_unknown;
   auto& cpu = *context->getCpu();
   auto& variable = *context->getVariableEmitter();
   auto& optimizer = *context->getCodeOptimizer();
@@ -1125,6 +1129,8 @@ int CompilerExpressionEvaluator::evalOperator(shared_ptr<ActionNode> action) {
 
 bool CompilerExpressionEvaluator::evalOperatorParms(
     shared_ptr<ActionNode> action, int parmCount) {
+  auto context = contextRef.lock();
+  if (!context) return false;
   auto& cpu = *context->getCpu();
   bool result = false;
   int subtype;
@@ -1158,6 +1164,8 @@ bool CompilerExpressionEvaluator::evalOperatorParms(
 
 int CompilerExpressionEvaluator::evalOperatorCast(
     shared_ptr<ActionNode> action) {
+  auto context = contextRef.lock();
+  if (!context) return Lexeme::subtype_unknown;
   auto& cpu = *context->getCpu();
   int result = Lexeme::subtype_unknown;
   shared_ptr<ActionNode> next_action1, next_action2;
@@ -1244,6 +1252,8 @@ int CompilerExpressionEvaluator::evalOperatorCast(
 }
 
 void CompilerExpressionEvaluator::addCast(int from, int to) {
+  auto context = contextRef.lock();
+  if (!context) return;
   auto& optimizer = *context->getCodeOptimizer();
   if (from != to) {
     if (from == Lexeme::subtype_numeric) {
@@ -1294,6 +1304,8 @@ void CompilerExpressionEvaluator::addCast(int from, int to) {
 }
 
 int CompilerExpressionEvaluator::evalFunction(shared_ptr<ActionNode> action) {
+  auto context = contextRef.lock();
+  if (!context) return Lexeme::subtype_unknown;
   int result[4];
   shared_ptr<Lexeme> lexeme;
   shared_ptr<ActionNode> next_action;

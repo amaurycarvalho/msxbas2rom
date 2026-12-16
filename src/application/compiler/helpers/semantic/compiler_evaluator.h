@@ -18,7 +18,7 @@ using namespace std;
 
 class CompilerEvaluator {
  private:
-  shared_ptr<CompilerContext> context;
+  weak_ptr<CompilerContext> contextRef;
   shared_ptr<CompilerStatementStrategyFactory> statementFactory;
 
  public:

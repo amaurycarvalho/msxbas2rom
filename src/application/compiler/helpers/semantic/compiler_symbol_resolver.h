@@ -18,7 +18,7 @@ using namespace std;
 
 class CompilerSymbolResolver {
  private:
-  shared_ptr<CompilerContext> context;
+  weak_ptr<CompilerContext> contextRef;
 
  public:
   shared_ptr<SymbolNode> getSymbol(shared_ptr<Lexeme> lexeme);

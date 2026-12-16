@@ -30,6 +30,7 @@ class WorkspaceResourceContentSource : public ResourceContentSource {
                 std::string& error) override;
   bool exists(const std::string& filename) const override;
   void setReferencingFile(const std::string& file) override;
+  std::string resourcePath(const std::string& filename) const override;
 };
 
 #endif  // WORKSPACE_RESOURCE_CONTENT_SOURCE_H_INCLUDED

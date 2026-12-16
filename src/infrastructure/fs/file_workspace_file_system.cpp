@@ -1,7 +1,6 @@
 #include "file_workspace_file_system.h"
 
 #include <cstdio>
-#include <cstdlib>
 #include <fstream>
 
 #ifdef _WIN32
@@ -56,10 +55,10 @@ std::string resolveSymlinks(const std::string& absolutePath) {
   std::string prefix = path;
   std::string suffix;
   while (!prefix.empty()) {
-    char* resolved = realpath(prefix.c_str(), nullptr);
-    if (resolved) {
-      std::string result = workspace_path::normalizeSeparators(resolved);
-      std::free(resolved);
+    char resolved[4096];
+    char* resolvedPath = realpath(prefix.c_str(), resolved);
+    if (resolvedPath) {
+      std::string result = workspace_path::normalizeSeparators(resolvedPath);
       if (!suffix.empty()) {
         if (result.size() == 1 && result[0] == '/') {
           result += suffix;

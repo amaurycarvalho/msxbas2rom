@@ -16,6 +16,8 @@
 
 shared_ptr<FixNode> CompilerFixupResolver::addFix(
     shared_ptr<SymbolNode> symbol) {
+  auto context = contextRef.lock();
+  if (!context || !symbol) return nullptr;
   auto& cpu = *context->getCpu();
   shared_ptr<FixNode> fix = make_shared<FixNode>(
       &context->getCpu()->context->getCodePointer());
@@ -50,25 +52,35 @@ shared_ptr<FixNode> CompilerFixupResolver::addFix(
 }
 
 shared_ptr<FixNode> CompilerFixupResolver::addFix(shared_ptr<Lexeme> lexeme) {
+  auto context = contextRef.lock();
+  if (!context) return nullptr;
   shared_ptr<SymbolNode> symbol = context->getSymbolResolver()->addSymbol(lexeme);
   return addFix(symbol);
 }
 
 shared_ptr<FixNode> CompilerFixupResolver::addFix(string line) {
+  auto context = contextRef.lock();
+  if (!context) return nullptr;
   return addFix(context->getSymbolResolver()->addSymbol(line));
 }
 
 shared_ptr<SymbolNode> CompilerFixupResolver::addPreMark() {
+  auto context = contextRef.lock();
+  if (!context) return nullptr;
   string mark_name = "MARK_" + to_string(context->getMarkCount());
   context->getMarkCount()++;
   return context->getSymbolResolver()->addSymbol(mark_name);
 }
 
 shared_ptr<FixNode> CompilerFixupResolver::addMark() {
+  auto context = contextRef.lock();
+  if (!context) return nullptr;
   return addFix(addPreMark());
 }
 
 void CompilerFixupResolver::doFix() {
+  auto context = contextRef.lock();
+  if (!context) return;
   auto& cpu = *context->getCpu();
   unsigned int i, t = context->getFixes().size(), address;
   shared_ptr<FixNode> fix;
@@ -102,6 +114,6 @@ void CompilerFixupResolver::doFix() {
 
 CompilerFixupResolver::CompilerFixupResolver(
     shared_ptr<CompilerContext> context)
-    : context(context) {}
+    : contextRef(context) {}
 
 CompilerFixupResolver::~CompilerFixupResolver() = default;

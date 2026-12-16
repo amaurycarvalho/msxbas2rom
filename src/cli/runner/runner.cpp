@@ -24,19 +24,26 @@
 
 #include <stdio.h>
 
+#include <cstdlib>
 #include <memory>
 #include <set>
 
 #include "compilation_options_mapper.h"
 #include "compilation_snapshot_store.h"
+#include "debug_capture_store.h"
 #include "file_workspace_file_system.h"
 #include "mcp_dispatcher.h"
 #include "mcp_server.h"
 #include "mcp_tool_handlers.h"
 #include "mcp_tool_registry.h"
+#include "msx_debug_capture_service.h"
+#include "msx_memory_reader.h"
+#include "openmsx_capture_runner.h"
+#include "openmsx_launcher_config.h"
 #include "snapshot_staleness_checker.h"
 #include "source_search_service.h"
 #include "stdio_mcp_stream.h"
+#include "tiny_sprite_service.h"
 #include "workspace_path_resolver.h"
 #include "workspace_resource_content_source.h"
 #include "workspace_service.h"
@@ -91,6 +98,8 @@ int runCli(int argc, char* argv[]) {
 
     auto workspaceService =
         make_shared<WorkspaceService>(workspaceFs, workspaceResolver);
+    auto tinySpriteService =
+        make_shared<TinySpriteService>(workspaceFs, workspaceResolver);
     auto searchService =
         make_shared<SourceSearchService>(workspaceFs, workspaceResolver);
     auto snapshotStore = make_shared<CompilationSnapshotStore>();
@@ -103,11 +112,43 @@ int runCli(int argc, char* argv[]) {
     auto mcpResourceSource = make_shared<WorkspaceResourceContentSource>(
         workspaceFs, workspaceResolver);
 
+    OpenMsxLauncherConfig launcherConfig;
+    const char* openmsxExecutable = std::getenv("OPENMSX_EXECUTABLE");
+    if (openmsxExecutable && *openmsxExecutable) {
+      launcherConfig.executable = openmsxExecutable;
+    }
+    const char* openmsxFlatpak = std::getenv("OPENMSX_FLATPAK_APP");
+    if (openmsxFlatpak && *openmsxFlatpak) {
+      launcherConfig.flatpakApp = openmsxFlatpak;
+    }
+    const char* openmsxSettings = std::getenv("MSX_DEBUG_SETTINGS");
+    if (openmsxSettings && *openmsxSettings) {
+      launcherConfig.settingsPath = openmsxSettings;
+    }
+    const char* openmsxArgs = std::getenv("OPENMSX_ARGS");
+    if (openmsxArgs && *openmsxArgs) {
+      string parseError;
+      if (!parseOpenMsxArgs(openmsxArgs, launcherConfig.extraArgs,
+                            parseError)) {
+        fprintf(stderr, "ERROR: %s\n", parseError.c_str());
+        return 1;
+      }
+    }
+
+    auto debugCaptureRunner =
+        make_shared<OpenMsxCaptureRunner>(launcherConfig);
+    auto debugCaptureStore = make_shared<DebugCaptureStore>();
+    auto memoryReader = make_shared<MsxMemoryReader>(workspaceFs);
+    auto debugCaptureService = make_shared<MsxDebugCaptureService>(
+        workspaceFs, workspaceResolver, debugCaptureRunner,
+        debugCaptureStore, memoryReader);
+
     McpToolDependencies dependencies;
     dependencies.workspaceFileSystem = workspaceFs;
     dependencies.workspaceResolver = workspaceResolver;
     dependencies.workspaceService = workspaceService;
     dependencies.searchService = searchService;
+    dependencies.tinySpriteService = tinySpriteService;
     dependencies.snapshotStore = snapshotStore;
     dependencies.stalenessChecker = stalenessChecker;
     dependencies.optionsMapper = optionsMapper;
@@ -117,6 +158,10 @@ int runCli(int argc, char* argv[]) {
     dependencies.symbolOutputSink = symbolOutputSink;
     dependencies.romWriter = romWriter;
     dependencies.moduleLibrary = moduleLibrary;
+    dependencies.debugCaptureRunner = debugCaptureRunner;
+    dependencies.debugCaptureStore = debugCaptureStore;
+    dependencies.debugCaptureService = debugCaptureService;
+    dependencies.memoryReader = memoryReader;
 
     auto registry = make_shared<McpToolRegistry>();
     McpToolHandlers handlers(dependencies);

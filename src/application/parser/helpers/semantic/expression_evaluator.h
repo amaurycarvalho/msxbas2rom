@@ -25,7 +25,7 @@ class ExpressionEvaluator {
   void setContext(shared_ptr<ParserContext> context);
 
  private:
-  shared_ptr<ParserContext> ctx;
+  weak_ptr<ParserContext> contextRef;
 
   /***
    * @brief Expressions stack helper (push)

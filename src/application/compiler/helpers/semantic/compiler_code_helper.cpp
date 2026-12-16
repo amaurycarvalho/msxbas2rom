@@ -14,6 +14,8 @@
 #include "parser.h"
 
 bool CompilerCodeHelper::addCheckTraps() {
+  auto context = contextRef.lock();
+  if (!context) return false;
   auto& parser = *context->getParser();
   if (parser.getHasTraps()) {
     // call 0x6c25   ; xbasic check traps
@@ -24,6 +26,8 @@ bool CompilerCodeHelper::addCheckTraps() {
 }
 
 void CompilerCodeHelper::addEnableBasicSlot() {
+  auto context = contextRef.lock();
+  if (!context) return;
   auto& cpu = *context->getCpu();
   auto& opts = *context->getOpts();
   auto& fix = *context->getFixupResolver();
@@ -52,6 +56,8 @@ void CompilerCodeHelper::addEnableBasicSlot() {
 }
 
 void CompilerCodeHelper::addCallBDOS() {
+  auto context = contextRef.lock();
+  if (!context) return;
   auto& cpu = *context->getCpu();
 
   // call BDOS
@@ -59,6 +65,8 @@ void CompilerCodeHelper::addCallBDOS() {
 }
 
 void CompilerCodeHelper::addCallBDOSWE() {
+  auto context = contextRef.lock();
+  if (!context) return;
   auto& cpu = *context->getCpu();
   auto& fixup = *context->getFixupResolver();
   shared_ptr<FixNode> errorMark;
@@ -116,6 +124,8 @@ void CompilerCodeHelper::addCallBDOSWE() {
 }
 
 void CompilerCodeHelper::addDisableBasicSlot() {
+  auto context = contextRef.lock();
+  if (!context) return;
   auto& cpu = *context->getCpu();
   auto& opts = *context->getOpts();
   auto& fix = *context->getFixupResolver();
@@ -143,6 +153,8 @@ void CompilerCodeHelper::addDisableBasicSlot() {
 }
 
 void CompilerCodeHelper::beginBasicSetStmt(string name) {
+  auto context = contextRef.lock();
+  if (!context) return;
   auto& cpu = *context->getCpu();
   int i, l = name.size();
   char* s = (char*)name.c_str();
@@ -159,6 +171,8 @@ void CompilerCodeHelper::beginBasicSetStmt(string name) {
 }
 
 void CompilerCodeHelper::endBasicSetStmt() {
+  auto context = contextRef.lock();
+  if (!context) return;
   auto& cpu = *context->getCpu();
   //   xor a
   cpu.addXorA();
@@ -192,6 +206,8 @@ void CompilerCodeHelper::endBasicSetStmt() {
 }
 
 void CompilerCodeHelper::addBasicChar(unsigned char c) {
+  auto context = contextRef.lock();
+  if (!context) return;
   auto& cpu = *context->getCpu();
   // ld (hl), char
   cpu.addLdiHL(c);
@@ -200,6 +216,6 @@ void CompilerCodeHelper::addBasicChar(unsigned char c) {
 }
 
 CompilerCodeHelper::CompilerCodeHelper(shared_ptr<CompilerContext> context)
-    : context(context) {}
+    : contextRef(context) {}
 
 CompilerCodeHelper::~CompilerCodeHelper() = default;

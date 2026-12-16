@@ -3,7 +3,9 @@
 
 import json
 import os
+import re
 import select
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -80,17 +82,87 @@ def check_no_network_sockets(pid):
     check(not sockets, f"MCP server opened network socket(s): {sockets}")
 
 
+STUB_OPENMSX = r'''#!/usr/bin/env python3
+import os
+import re
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+values = {}
+i = 0
+while i < len(args):
+    if args[i] in ("-setting", "-cart", "-machine", "-command") and i + 1 < len(args):
+        values[args[i]] = args[i + 1]
+        i += 2
+    else:
+        i += 1
+
+rom = Path(values["-cart"])
+settings = Path(values["-setting"])
+machine = values.get("-machine", "Sharp_HB-8000_1.2")
+run_dir = settings.parent
+rom_dir = rom.parent
+base = rom.stem
+command = values.get("-command", "")
+match = re.match(r'^source "(.*)"$', command)
+if match:
+    config = Path(match.group(1).replace('\\"', '"').replace("\\\\", "\\"))
+    if config.is_file():
+        config_text = config.read_text(encoding="utf-8")
+        if "msxDebugMetadataFile" not in config_text:
+            print("ERROR: config missing metadata setting", file=sys.stderr)
+            sys.exit(3)
+else:
+    print("ERROR: missing source command", file=sys.stderr)
+    sys.exit(3)
+
+ram = bytearray(16384)
+ram[0] = 0x11
+ram[1] = 0x22
+(rom_dir / f"{base}.ram-c000-ffff.bin").write_bytes(bytes(ram))
+(rom_dir / f"{base}.screen.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+(rom_dir / f"{base}.vram.bin").write_bytes(bytes([0x33]) * 16)
+(rom_dir / f"{base}.vdp-regs.bin").write_bytes(bytes(64))
+(rom_dir / f"{base}.cpu-regs.bin").write_bytes(bytes(range(1, 27)))
+(run_dir / "metadata.txt").write_text(
+    "trigger=fallback\n"
+    "emulated_time=1.5\n"
+    f"machine={machine}\n"
+    "ram_size=16384\n"
+    "vram_start=0\n"
+    "vram_size=16\n"
+    "vram_physical_size=16\n"
+    "screenshot=1\n"
+    "screenshot_mode=scaled\n"
+    "cpu_regs=1\n",
+    encoding="utf-8",
+)
+print("stub openmsx stdout")
+print("stub openmsx stderr", file=sys.stderr)
+'''
+
+
 def run():
     if not os.path.isfile(APP) or not os.access(APP, os.X_OK):
         raise CheckFailure(f"release binary not found or not executable: {APP}")
 
     with tempfile.TemporaryDirectory(
-            prefix="msxbas2rom_mcp_integration_") as directory:
+            prefix="msxbas2rom_mcp_integration_") as directory, \
+            tempfile.TemporaryDirectory(
+                prefix="msxbas2rom_mcp_stub_") as stub_directory:
         workspace = Path(directory)
         source = workspace / "program.bas"
         source.write_text('10 PRINT "HI"\n20 END\n', encoding="utf-8")
         (workspace / "notes.txt").write_text("alpha\nbeta\n",
                                              encoding="utf-8")
+        stub_path = Path(stub_directory) / "stub_openmsx.py"
+        stub_path.write_text(STUB_OPENMSX, encoding="utf-8")
+        env = os.environ.copy()
+        env["OPENMSX_EXECUTABLE"] = sys.executable
+        env["OPENMSX_ARGS"] = shlex.quote(str(stub_path))
+        for name in ("OPENMSX_FLATPAK_APP", "MSX_DEBUG_SETTINGS"):
+            env.pop(name, None)
 
         process = subprocess.Popen(
             [APP, "--mcp", "--workspace", str(workspace)],
@@ -99,6 +171,7 @@ def run():
             stderr=subprocess.PIPE,
             text=True,
             bufsize=1,
+            env=env,
         )
 
         seen_lines = []
@@ -113,7 +186,8 @@ def run():
             check("result" in tools, f"tools/list failed: {tools!r}")
             tool_names = {tool["name"] for tool in tools["result"]["tools"]}
             for expected in ("compile_program", "get_symbols", "get_line",
-                             "set_line", "search_source"):
+                             "set_line", "search_source", "get_tiny_sprite",
+                             "write_tiny_sprite", "edit_tiny_sprite"):
                 check(expected in tool_names,
                       f"tools/list missing {expected}: {sorted(tool_names)}")
 
@@ -166,6 +240,231 @@ def run():
                   f"search_source failed: {search!r}")
             check(len(search_structured.get("matches", [])) >= 1,
                   f"search_source returned no matches: {search!r}")
+
+            raw_tcl = call_tool(process, "capture_msx_memory",
+                                {"path": "program.rom",
+                                 "breakpoints": [{
+                                     "address": 32768,
+                                     "condition": "[pc_in_slot X X 2]",
+                                 }]}, 9)
+            check(raw_tcl["result"].get("isError") is True,
+                  f"raw Tcl condition was not rejected: {raw_tcl!r}")
+
+            capture = call_tool(process, "capture_msx_memory", {
+                "path": "program.rom",
+                "delaySeconds": 1.5,
+                "screenshot": True,
+                "screenshotMode": "scaled",
+                "vram": True,
+                "includeCpuRegisters": True,
+                "breakpoints": [{
+                    "label": "END",
+                    "address": 32768,
+                    "condition": {"kind": "pcInSlot", "block": 2},
+                }],
+                "input": [{
+                    "time": 0.5,
+                    "kind": "key",
+                    "key": "RETURN",
+                    "duration": 0.05,
+                }],
+            }, 10)
+            capture_structured = capture["result"]["structuredContent"]
+            check(capture_structured.get("ok") is True,
+                  f"capture_msx_memory failed: {capture!r}")
+            capture_id = capture_structured.get("captureId", "")
+            check(bool(capture_id),
+                  "capture_msx_memory omitted captureId")
+            check(capture_structured.get("trigger") == "fallback",
+                  f"unexpected capture trigger: {capture_structured!r}")
+            check((workspace / "program.ram-c000-ffff.bin").is_file(),
+                  "capture_msx_memory did not write RAM artifact")
+            check((workspace / "program.screen.png").is_file(),
+                  "capture_msx_memory did not write screenshot")
+            check(not any(p.name.startswith(".msx-memory-debug-")
+                          for p in workspace.iterdir()),
+                  "capture temporary run directory was not cleaned")
+
+            ram = call_tool(process, "read_msx_memory", {
+                "captureId": capture_id,
+                "region": "ram",
+                "address": 0xC000,
+                "length": 2,
+            }, 11)
+            ram_structured = ram["result"]["structuredContent"]
+            check(ram_structured.get("ok") is True,
+                  f"read_msx_memory RAM failed: {ram!r}")
+            check(ram_structured.get("hex") == "1122",
+                  f"unexpected RAM slice: {ram_structured!r}")
+
+            cpu = call_tool(process, "read_msx_memory", {
+                "captureId": capture_id,
+                "region": "cpuRegs",
+            }, 12)
+            cpu_structured = cpu["result"]["structuredContent"]
+            check(cpu_structured.get("ok") is True,
+                  f"read_msx_memory CPU regs failed: {cpu!r}")
+            check(cpu_structured.get("registers", {}).get("A") == 2,
+                  f"unexpected CPU registers: {cpu_structured!r}")
+
+            screenshot = call_tool(process, "get_msx_screenshot",
+                                   {"captureId": capture_id}, 13)
+            screenshot_result = screenshot["result"]
+            check(screenshot_result.get("isError") is not True,
+                  f"get_msx_screenshot failed: {screenshot!r}")
+            check(screenshot_result["structuredContent"].get("mimeType") ==
+                  "image/png",
+                  f"unexpected screenshot metadata: {screenshot!r}")
+            content = screenshot_result.get("content", [])
+            check(len(content) == 2 and content[1].get("type") == "image"
+                  and content[1].get("mimeType") == "image/png"
+                  and bool(content[1].get("data")),
+                  f"screenshot image content missing: {screenshot!r}")
+
+            sprite_rows = ["." * 16 for _ in range(16)]
+            sprite_rows[0] = "1.......2......."
+            sprite_args = {
+                "path": "hero.spr",
+                "type": "msx1",
+                "slots": [{"rows": sprite_rows}],
+            }
+            sprite_written = call_tool(process, "write_tiny_sprite",
+                                       sprite_args, 30)
+            sprite_structured = sprite_written["result"]["structuredContent"]
+            check(sprite_structured.get("ok") is True,
+                  f"write_tiny_sprite failed: {sprite_written!r}")
+            check(sprite_structured.get("slotCount") == 1 and
+                  sprite_structured.get("hardwarePatterns") == 2,
+                  f"unexpected sprite write result: {sprite_written!r}")
+            sprite_revision = sprite_structured.get("revision", "")
+            check(bool(sprite_revision), "write_tiny_sprite omitted revision")
+            check((workspace / "hero.spr").is_file(),
+                  "write_tiny_sprite did not write hero.spr")
+            check((workspace / "hero.spr").read_text(
+                      encoding="utf-8").startswith(
+                          "!type\nmsx1\n#Slot 0\n"),
+                  "write_tiny_sprite did not emit canonical text")
+
+            sprite_read = call_tool(process, "get_tiny_sprite",
+                                    {"path": "hero.spr"}, 31)
+            read_structured = sprite_read["result"]["structuredContent"]
+            check(read_structured.get("ok") is True,
+                  f"get_tiny_sprite failed: {sprite_read!r}")
+            check(read_structured.get("type") == "msx1" and
+                  read_structured.get("slotCount") == 1 and
+                  read_structured.get("hardwarePatterns") == 2 and
+                  read_structured.get("patternLimit") == 64,
+                  f"unexpected sprite read result: {sprite_read!r}")
+            check(read_structured["slots"][0]["rows"][0] ==
+                  "1.......2.......",
+                  f"unexpected sprite rows: {sprite_read!r}")
+            check(read_structured["slots"][0]["colors"] == ["1", "2"],
+                  f"unexpected sprite colors: {sprite_read!r}")
+
+            changed_rows = ["." * 16 for _ in range(16)]
+            changed_rows[0] = "3..............."
+            sprite_edited = call_tool(process, "edit_tiny_sprite", {
+                "path": "hero.spr",
+                "expectedRevision": sprite_revision,
+                "operation": {
+                    "kind": "setSlot",
+                    "index": 0,
+                    "rows": changed_rows,
+                },
+            }, 32)
+            edited_structured = sprite_edited["result"]["structuredContent"]
+            check(edited_structured.get("ok") is True,
+                  f"edit_tiny_sprite failed: {sprite_edited!r}")
+            edited_revision = edited_structured.get("revision", "")
+            check(edited_revision and edited_revision != sprite_revision,
+                  f"edit_tiny_sprite did not update revision: {sprite_edited!r}")
+            check((workspace / "hero.spr").read_text(
+                      encoding="utf-8").find("3...............") != -1,
+                  "edit_tiny_sprite did not persist rows")
+
+            existing = call_tool(process, "write_tiny_sprite", sprite_args,
+                                 33)
+            check(existing["result"]["structuredContent"].get("motivo") ==
+                  "file_exists",
+                  f"write_tiny_sprite did not require revision: {existing!r}")
+
+            stale_edit = call_tool(process, "edit_tiny_sprite", {
+                "path": "hero.spr",
+                "expectedRevision": sprite_revision,
+                "operation": {"kind": "deleteSlot", "index": 0},
+            }, 34)
+            check(stale_edit["result"]["structuredContent"].get("motivo") ==
+                  "revision_mismatch",
+                  f"edit_tiny_sprite did not reject stale revision: {stale_edit!r}")
+
+            overflow_slots = []
+            for _ in range(5):
+                overflow_rows = ["." * 16 for _ in range(16)]
+                overflow_rows[0] = "123456789ABCDEF."
+                overflow_slots.append({"rows": overflow_rows})
+            overflow = call_tool(process, "write_tiny_sprite", {
+                "path": "overflow.spr",
+                "type": "msx1",
+                "slots": overflow_slots,
+            }, 35)
+            check(overflow["result"]["structuredContent"].get("motivo") ==
+                  "pattern_overflow",
+                  f"write_tiny_sprite accepted overflow: {overflow!r}")
+            check(not (workspace / "overflow.spr").exists(),
+                  "overflow write created a file")
+
+            (workspace / "bad.spr").write_text(
+                "!type\nmsx1\n#Slot 0\n", encoding="utf-8")
+            bad_read = call_tool(process, "get_tiny_sprite",
+                                 {"path": "bad.spr"}, 36)
+            check(bad_read["result"]["structuredContent"].get("motivo") ==
+                  "invalid_tiny_sprite",
+                  f"get_tiny_sprite accepted malformed file: {bad_read!r}")
+
+            sprite_program = workspace / "sprite_program.bas"
+            sprite_program.write_text(
+                'FILE "hero.spr"\n'
+                "10 SCREEN 2,2,0\n"
+                "20 SPRITE LOAD 0\n"
+                "30 END\n",
+                encoding="utf-8",
+            )
+            sprite_compile = call_tool(process, "compile_program", {
+                "path": "sprite_program.bas",
+                "symbols": "none",
+            }, 37)
+            sprite_compiled_structured = \
+                sprite_compile["result"]["structuredContent"]
+            check(sprite_compiled_structured.get("ok") is True,
+                  f"compiling authored sprite failed: {sprite_compile!r}")
+            sprite_compilation_id = sprite_compiled_structured.get(
+                "compilationId", "")
+            check(bool(sprite_compilation_id),
+                  "sprite compile omitted compilationId")
+            check((workspace / "sprite_program.rom").is_file(),
+                  "sprite compile did not write a ROM")
+
+            sprite_debug = call_tool(process, "get_compilation_debug", {
+                "compilationId": sprite_compilation_id,
+                "pageSize": 1,
+            }, 38)
+            sprite_debug_structured = \
+                sprite_debug["result"]["structuredContent"]
+            check(sprite_debug_structured.get("ok") is True,
+                  f"get_compilation_debug failed: {sprite_debug!r}")
+            resource_entries = sprite_debug_structured.get("resources", [])
+            matching_resources = [
+                entry for entry in resource_entries
+                if entry.get("path") == "hero.spr"
+            ]
+            check(len(matching_resources) == 1,
+                  f"sprite resource missing from map: {sprite_debug!r}")
+            sprite_resource = matching_resources[0]
+            check(sprite_resource.get("index") == 0 and
+                  sprite_resource.get("packed") is True and
+                  sprite_resource.get("packedSize", 0) > 0 and
+                  sprite_resource.get("unpackedSize", 0) > 0,
+                  f"unexpected sprite resource entry: {sprite_resource!r}")
 
             check_no_network_sockets(process.pid)
             check(source.read_text(encoding="utf-8").startswith(

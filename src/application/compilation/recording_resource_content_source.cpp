@@ -41,3 +41,8 @@ void RecordingResourceContentSource::setReferencingFile(
   referencingFile = file;
   if (inner) inner->setReferencingFile(file);
 }
+
+std::string RecordingResourceContentSource::resourcePath(
+    const std::string& filename) const {
+  return inner ? inner->resourcePath(filename) : filename;
+}

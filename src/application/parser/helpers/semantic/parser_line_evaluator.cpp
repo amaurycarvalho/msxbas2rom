@@ -17,7 +17,7 @@ ParserLineEvaluator::ParserLineEvaluator(
     shared_ptr<ExpressionEvaluator> expressionEvaluator,
     shared_ptr<AssignmentEvaluator> assignmentEvaluator,
     shared_ptr<ParserStatementStrategyFactory> strategyFactory)
-    : ctx(context),
+    : contextRef(context),
       exprEval(expressionEvaluator),
       assignEval(assignmentEvaluator),
       statementStrategyFactory(strategyFactory) {
@@ -28,6 +28,8 @@ ParserLineEvaluator::~ParserLineEvaluator() = default;
 
 bool ParserLineEvaluator::evaluateLine(
     shared_ptr<LexerLineEvaluator> lexerLine) {
+  auto ctx = contextRef.lock();
+  if (!ctx) return false;
   shared_ptr<Lexeme> lexeme = lexerLine->getFirstLexeme();
   shared_ptr<LexerLineEvaluator> phrase = make_shared<LexerLineEvaluator>();
   int if_count = 0;
@@ -117,6 +119,8 @@ bool ParserLineEvaluator::evaluateLine(
 }
 
 bool ParserLineEvaluator::evaluatePhrase(shared_ptr<LexerLineContext> phrase) {
+  auto ctx = contextRef.lock();
+  if (!ctx) return false;
   shared_ptr<Lexeme> lexeme = phrase->getFirstLexeme();
 
   if (lexeme) {
@@ -143,6 +147,8 @@ bool ParserLineEvaluator::evaluatePhrase(shared_ptr<LexerLineContext> phrase) {
 
 bool ParserLineEvaluator::evaluateStatement(
     shared_ptr<LexerLineContext> statement) {
+  auto ctx = contextRef.lock();
+  if (!ctx) return false;
   shared_ptr<Lexeme> lexeme;
   IParserStatementStrategy* strategy;
   shared_ptr<ActionNode> actionSaved = ctx->getActionRoot();
@@ -177,11 +183,11 @@ bool ParserLineEvaluator::evaluateStatement(
 }
 
 shared_ptr<ParserContext> ParserLineEvaluator::getContext() {
-  return ctx;
+  return contextRef.lock();
 }
 
 void ParserLineEvaluator::setContext(shared_ptr<ParserContext> context) {
-  this->ctx = context;
+  contextRef = context;
 }
 
 void ParserLineEvaluator::setSourceResolver(

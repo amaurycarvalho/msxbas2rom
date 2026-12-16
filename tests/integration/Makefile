@@ -10,7 +10,7 @@ SCENARIO ?=
 PROGRAM ?=
 REGRESSION_ARGS := $(if $(strip $(SCENARIO)),--scenario "$(SCENARIO)") $(if $(strip $(PROGRAM)),--program "$(PROGRAM)")
 
-.PHONY: all run setup build clean cli-characterization mcp-integration regression regression-baseline regression-list
+.PHONY: all run setup build clean cli-characterization mcp-integration mcp-live-smoke regression regression-baseline regression-list
 
 all:
 	@echo "📌 Run integration test: make run"
@@ -74,6 +74,10 @@ cli-characterization:
 mcp-integration:
 	@echo "🔌 Running MCP stdio integration test..."
 	@APP_PATH="$(APP_PATH)" python3 cli/run_mcp_integration.py
+
+mcp-live-smoke:
+	@echo "🔌 Running optional live openMSX MCP smoke test..."
+	@APP_PATH="$(APP_PATH)" python3 cli/run_mcp_live_smoke.py
 
 clean: 
 	@echo "🧹 Cleaning ROM files..."

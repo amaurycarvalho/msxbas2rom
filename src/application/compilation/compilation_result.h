@@ -14,6 +14,7 @@
 
 #include "compilation_artifact_metadata.h"
 #include "compilation_diagnostic_entry.h"
+#include "compilation_resource_entry.h"
 #include "compilation_statistics.h"
 #include "compilation_symbol.h"
 
@@ -32,6 +33,7 @@ class CompilationResult {
   std::shared_ptr<Logger> diagnostics;
   std::shared_ptr<RomArtifact> artifact;
   std::vector<CompilationDiagnosticEntry> diagnosticEntries;
+  std::vector<CompilationResourceEntry> resources;
   std::vector<CompilationSymbol> symbols;
   CompilationStatistics statistics;
   bool hasStatistics;

@@ -71,3 +71,12 @@ bool WorkspaceResourceContentSource::exists(
   if (!resolveFilename(filename, canonical, error)) return false;
   return fs->exists(canonical) && fs->isRegularFile(canonical);
 }
+
+std::string WorkspaceResourceContentSource::resourcePath(
+    const std::string& filename) const {
+  std::string canonical;
+  std::string error;
+  if (!resolveFilename(filename, canonical, error)) return filename;
+  std::string relative = resolver ? resolver->relativePath(canonical) : "";
+  return relative.empty() ? canonical : relative;
+}

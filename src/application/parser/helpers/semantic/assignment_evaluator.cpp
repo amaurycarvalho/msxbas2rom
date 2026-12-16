@@ -15,11 +15,13 @@
 
 AssignmentEvaluator::AssignmentEvaluator(
     shared_ptr<ParserContext> context, shared_ptr<ExpressionEvaluator> exprEval)
-    : ctx(context), exprEval(exprEval) {}
+    : contextRef(context), exprEval(exprEval) {}
 
 AssignmentEvaluator::~AssignmentEvaluator() = default;
 
 bool AssignmentEvaluator::evaluate(shared_ptr<LexerLineContext> assignment) {
+  auto ctx = contextRef.lock();
+  if (!ctx) return false;
   shared_ptr<Lexeme> lexeme = assignment->getNextLexeme(), next_lexeme;
   shared_ptr<LexerLineContext> parm = make_shared<LexerLineContext>();
   shared_ptr<ActionNode> action;
@@ -85,9 +87,9 @@ bool AssignmentEvaluator::evaluate(shared_ptr<LexerLineContext> assignment) {
 }
 
 shared_ptr<ParserContext> AssignmentEvaluator::getContext() {
-  return ctx;
+  return contextRef.lock();
 }
 
 void AssignmentEvaluator::setContext(shared_ptr<ParserContext> context) {
-  this->ctx = context;
+  contextRef = context;
 }

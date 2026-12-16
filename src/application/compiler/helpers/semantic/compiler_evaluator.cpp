@@ -17,14 +17,16 @@
 #include "logger.h"
 #include "tag_node.h"
 
-CompilerEvaluator::CompilerEvaluator(shared_ptr<CompilerContext> context) {
-  this->context = context;
+CompilerEvaluator::CompilerEvaluator(shared_ptr<CompilerContext> context)
+    : contextRef(context) {
   statementFactory = make_shared<CompilerStatementStrategyFactory>();
 }
 
 CompilerEvaluator::~CompilerEvaluator() = default;
 
 bool CompilerEvaluator::evaluate(shared_ptr<TagNode> tag) {
+  auto context = contextRef.lock();
+  if (!context) return false;
   shared_ptr<ActionNode> action;
   unsigned int i, t = tag->actions.size(), lin;
 
@@ -54,6 +56,8 @@ bool CompilerEvaluator::evaluate(shared_ptr<TagNode> tag) {
 }
 
 bool CompilerEvaluator::evalActions(shared_ptr<ActionNode> action) {
+  auto context = contextRef.lock();
+  if (!context) return false;
   shared_ptr<ActionNode> sub_action;
   unsigned int i, t = action->actions.size();
 
@@ -67,6 +71,8 @@ bool CompilerEvaluator::evalActions(shared_ptr<ActionNode> action) {
 }
 
 bool CompilerEvaluator::evalAction(shared_ptr<ActionNode> action) {
+  auto context = contextRef.lock();
+  if (!context) return false;
   shared_ptr<Lexeme> lexeme;
   ICompilerStatementStrategy* statement;
 

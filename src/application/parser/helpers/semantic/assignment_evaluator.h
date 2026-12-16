@@ -25,7 +25,7 @@ class AssignmentEvaluator {
   void setContext(shared_ptr<ParserContext> context);
 
  private:
-  shared_ptr<ParserContext> ctx;
+  weak_ptr<ParserContext> contextRef;
   shared_ptr<ExpressionEvaluator> exprEval;
 };
 
