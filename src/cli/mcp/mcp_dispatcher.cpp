@@ -64,8 +64,10 @@ nlohmann::json McpDispatcher::discoverResult() const {
   result["instructions"] =
       "Compile with compile_program, inspect with get_symbols or "
       "get_compilation_debug, edit workspace text lines, and search with "
-      "search_source. Use explicit compilationId handles returned by "
-      "compile_program.";
+      "search_source. Capture runtime state with capture_msx_memory, inspect "
+      "memory with read_msx_memory, and fetch screenshots with "
+      "get_msx_screenshot. Use explicit compilationId and captureId handles "
+      "returned by those tools.";
   result["_meta"] = baseMeta();
   return result;
 }
@@ -116,6 +118,9 @@ nlohmann::json McpDispatcher::toolResult(
   textBlock["type"] = "text";
   textBlock["text"] = text;
   content.push_back(textBlock);
+  for (std::size_t i = 0; i < outcome.extraContent.size(); i++) {
+    content.push_back(outcome.extraContent[i]);
+  }
   result["content"] = content;
   result["structuredContent"] = outcome.structuredContent;
   if (outcome.isError) result["isError"] = true;

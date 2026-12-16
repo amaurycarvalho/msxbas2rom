@@ -22,6 +22,9 @@ DEPFLAGS = -MMD -MP
 LINTFLAGS = -fsyntax-only -Wall -Wextra -Werror -pedantic -Wno-unused-parameter
 
 SRC = src
+DEBUG_ASSET_SOURCE_DIR = .opencode/skills/msx-memory-debug-skill/scripts
+DEBUG_ASSET_SOURCES = $(DEBUG_ASSET_SOURCE_DIR)/msx-memory-capture.tcl $(DEBUG_ASSET_SOURCE_DIR)/msx-memory-capture-procs.tcl $(DEBUG_ASSET_SOURCE_DIR)/xtest_key.py
+GENERATED_DEBUG_ASSETS = src/infrastructure/emulator/embedded_debug_assets.h
 INC = $(shell find $(SRC) -type f \( -name "*.h" -o -name "*.hpp" \) -exec dirname {} + | uniq | sort)
 CPPFLAGS = $(foreach dir,$(INC),-I$(dir))
 RESINC = 
@@ -142,6 +145,12 @@ out_debug: $(OUT_DEBUG)
 after_debug: 
 	@echo "✅ Building debug finished"
 
+$(GENERATED_DEBUG_ASSETS): $(DEBUG_ASSET_SOURCES) scripts/embed_debug_assets.py
+	@echo "📦 Generating embedded debug assets..."
+	@python3 scripts/embed_debug_assets.py --source-dir $(DEBUG_ASSET_SOURCE_DIR) --output $@
+
+$(OBJDIR_DEBUG)/infrastructure/emulator/openmsx_capture_runner.o: $(GENERATED_DEBUG_ASSETS)
+
 $(OBJDIR_DEBUG)/%.o: $(SRC)/%.cpp | $(OBJDIR_DEBUG)
 	@echo "📦 Compiling source module $<..."
 	@mkdir -p $(dir $@)
@@ -170,6 +179,8 @@ out_release: $(OUT_RELEASE)
 
 after_release: 
 	@echo "✅ Building release finished"
+
+$(OBJDIR_RELEASE)/infrastructure/emulator/openmsx_capture_runner.o: $(GENERATED_DEBUG_ASSETS)
 
 $(OBJDIR_RELEASE)/%.o: $(SRC)/%.cpp | $(OBJDIR_RELEASE)
 	@echo "📦 Compiling source module $<..."

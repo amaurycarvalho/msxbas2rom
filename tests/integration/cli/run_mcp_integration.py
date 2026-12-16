@@ -3,7 +3,9 @@
 
 import json
 import os
+import re
 import select
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -80,17 +82,87 @@ def check_no_network_sockets(pid):
     check(not sockets, f"MCP server opened network socket(s): {sockets}")
 
 
+STUB_OPENMSX = r'''#!/usr/bin/env python3
+import os
+import re
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+values = {}
+i = 0
+while i < len(args):
+    if args[i] in ("-setting", "-cart", "-machine", "-command") and i + 1 < len(args):
+        values[args[i]] = args[i + 1]
+        i += 2
+    else:
+        i += 1
+
+rom = Path(values["-cart"])
+settings = Path(values["-setting"])
+machine = values.get("-machine", "Sharp_HB-8000_1.2")
+run_dir = settings.parent
+rom_dir = rom.parent
+base = rom.stem
+command = values.get("-command", "")
+match = re.match(r'^source "(.*)"$', command)
+if match:
+    config = Path(match.group(1).replace('\\"', '"').replace("\\\\", "\\"))
+    if config.is_file():
+        config_text = config.read_text(encoding="utf-8")
+        if "msxDebugMetadataFile" not in config_text:
+            print("ERROR: config missing metadata setting", file=sys.stderr)
+            sys.exit(3)
+else:
+    print("ERROR: missing source command", file=sys.stderr)
+    sys.exit(3)
+
+ram = bytearray(16384)
+ram[0] = 0x11
+ram[1] = 0x22
+(rom_dir / f"{base}.ram-c000-ffff.bin").write_bytes(bytes(ram))
+(rom_dir / f"{base}.screen.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+(rom_dir / f"{base}.vram.bin").write_bytes(bytes([0x33]) * 16)
+(rom_dir / f"{base}.vdp-regs.bin").write_bytes(bytes(64))
+(rom_dir / f"{base}.cpu-regs.bin").write_bytes(bytes(range(1, 27)))
+(run_dir / "metadata.txt").write_text(
+    "trigger=fallback\n"
+    "emulated_time=1.5\n"
+    f"machine={machine}\n"
+    "ram_size=16384\n"
+    "vram_start=0\n"
+    "vram_size=16\n"
+    "vram_physical_size=16\n"
+    "screenshot=1\n"
+    "screenshot_mode=scaled\n"
+    "cpu_regs=1\n",
+    encoding="utf-8",
+)
+print("stub openmsx stdout")
+print("stub openmsx stderr", file=sys.stderr)
+'''
+
+
 def run():
     if not os.path.isfile(APP) or not os.access(APP, os.X_OK):
         raise CheckFailure(f"release binary not found or not executable: {APP}")
 
     with tempfile.TemporaryDirectory(
-            prefix="msxbas2rom_mcp_integration_") as directory:
+            prefix="msxbas2rom_mcp_integration_") as directory, \
+            tempfile.TemporaryDirectory(
+                prefix="msxbas2rom_mcp_stub_") as stub_directory:
         workspace = Path(directory)
         source = workspace / "program.bas"
         source.write_text('10 PRINT "HI"\n20 END\n', encoding="utf-8")
         (workspace / "notes.txt").write_text("alpha\nbeta\n",
                                              encoding="utf-8")
+        stub_path = Path(stub_directory) / "stub_openmsx.py"
+        stub_path.write_text(STUB_OPENMSX, encoding="utf-8")
+        env = os.environ.copy()
+        env["OPENMSX_EXECUTABLE"] = sys.executable
+        env["OPENMSX_ARGS"] = shlex.quote(str(stub_path))
+        for name in ("OPENMSX_FLATPAK_APP", "MSX_DEBUG_SETTINGS"):
+            env.pop(name, None)
 
         process = subprocess.Popen(
             [APP, "--mcp", "--workspace", str(workspace)],
@@ -99,6 +171,7 @@ def run():
             stderr=subprocess.PIPE,
             text=True,
             bufsize=1,
+            env=env,
         )
 
         seen_lines = []
@@ -166,6 +239,86 @@ def run():
                   f"search_source failed: {search!r}")
             check(len(search_structured.get("matches", [])) >= 1,
                   f"search_source returned no matches: {search!r}")
+
+            raw_tcl = call_tool(process, "capture_msx_memory",
+                                {"path": "program.rom",
+                                 "breakpoints": [{
+                                     "address": 32768,
+                                     "condition": "[pc_in_slot X X 2]",
+                                 }]}, 9)
+            check(raw_tcl["result"].get("isError") is True,
+                  f"raw Tcl condition was not rejected: {raw_tcl!r}")
+
+            capture = call_tool(process, "capture_msx_memory", {
+                "path": "program.rom",
+                "delaySeconds": 1.5,
+                "screenshot": True,
+                "screenshotMode": "scaled",
+                "vram": True,
+                "includeCpuRegisters": True,
+                "breakpoints": [{
+                    "label": "END",
+                    "address": 32768,
+                    "condition": {"kind": "pcInSlot", "block": 2},
+                }],
+                "input": [{
+                    "time": 0.5,
+                    "kind": "key",
+                    "key": "RETURN",
+                    "duration": 0.05,
+                }],
+            }, 10)
+            capture_structured = capture["result"]["structuredContent"]
+            check(capture_structured.get("ok") is True,
+                  f"capture_msx_memory failed: {capture!r}")
+            capture_id = capture_structured.get("captureId", "")
+            check(bool(capture_id),
+                  "capture_msx_memory omitted captureId")
+            check(capture_structured.get("trigger") == "fallback",
+                  f"unexpected capture trigger: {capture_structured!r}")
+            check((workspace / "program.ram-c000-ffff.bin").is_file(),
+                  "capture_msx_memory did not write RAM artifact")
+            check((workspace / "program.screen.png").is_file(),
+                  "capture_msx_memory did not write screenshot")
+            check(not any(p.name.startswith(".msx-memory-debug-")
+                          for p in workspace.iterdir()),
+                  "capture temporary run directory was not cleaned")
+
+            ram = call_tool(process, "read_msx_memory", {
+                "captureId": capture_id,
+                "region": "ram",
+                "address": 0xC000,
+                "length": 2,
+            }, 11)
+            ram_structured = ram["result"]["structuredContent"]
+            check(ram_structured.get("ok") is True,
+                  f"read_msx_memory RAM failed: {ram!r}")
+            check(ram_structured.get("hex") == "1122",
+                  f"unexpected RAM slice: {ram_structured!r}")
+
+            cpu = call_tool(process, "read_msx_memory", {
+                "captureId": capture_id,
+                "region": "cpuRegs",
+            }, 12)
+            cpu_structured = cpu["result"]["structuredContent"]
+            check(cpu_structured.get("ok") is True,
+                  f"read_msx_memory CPU regs failed: {cpu!r}")
+            check(cpu_structured.get("registers", {}).get("A") == 2,
+                  f"unexpected CPU registers: {cpu_structured!r}")
+
+            screenshot = call_tool(process, "get_msx_screenshot",
+                                   {"captureId": capture_id}, 13)
+            screenshot_result = screenshot["result"]
+            check(screenshot_result.get("isError") is not True,
+                  f"get_msx_screenshot failed: {screenshot!r}")
+            check(screenshot_result["structuredContent"].get("mimeType") ==
+                  "image/png",
+                  f"unexpected screenshot metadata: {screenshot!r}")
+            content = screenshot_result.get("content", [])
+            check(len(content) == 2 and content[1].get("type") == "image"
+                  and content[1].get("mimeType") == "image/png"
+                  and bool(content[1].get("data")),
+                  f"screenshot image content missing: {screenshot!r}")
 
             check_no_network_sockets(process.pid)
             check(source.read_text(encoding="utf-8").startswith(

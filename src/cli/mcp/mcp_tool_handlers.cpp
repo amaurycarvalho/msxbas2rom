@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "base64.h"
 #include "compilation_options_mapper.h"
 #include "compilation_request.h"
 #include "compilation_result.h"
@@ -12,8 +13,12 @@
 #include "compilation_snapshot_store.h"
 #include "compilation_use_case.h"
 #include "cursor_codec.h"
+#include "debug_capture_store.h"
+#include "debug_capture_types.h"
 #include "json.hpp"
 #include "mcp_tool_registry.h"
+#include "msx_debug_capture_service.h"
+#include "msx_memory_reader.h"
 #include "recording_resource_content_source.h"
 #include "recording_source_resolver.h"
 #include "snapshot_staleness_checker.h"
@@ -83,6 +88,56 @@ json toolInputSchema(const json& properties,
   schema["required"] = requiredList;
   schema["additionalProperties"] = false;
   return schema;
+}
+
+json objectSchema(const json& properties,
+                  const std::vector<std::string>& required) {
+  json schema = json::object();
+  schema["type"] = "object";
+  schema["properties"] = properties;
+  json requiredList = json::array();
+  for (std::size_t i = 0; i < required.size(); i++) {
+    requiredList.push_back(required[i]);
+  }
+  schema["required"] = requiredList;
+  schema["additionalProperties"] = false;
+  return schema;
+}
+
+json numberSchema(double minimum, bool hasMinimum) {
+  json schema = json::object();
+  schema["type"] = "number";
+  if (hasMinimum) schema["minimum"] = minimum;
+  return schema;
+}
+
+bool isValidationErrorCode(const std::string& code) {
+  return code == "invalid_arguments" || code == "unsupported_input_key" ||
+         code.compare(0, 8, "invalid_") == 0;
+}
+
+json registersToJson(const std::vector<DebugRegisterValue>& registers) {
+  json result = json::object();
+  for (std::size_t i = 0; i < registers.size(); i++) {
+    result[registers[i].name] = registers[i].value;
+  }
+  return result;
+}
+
+json artifactsToJson(
+    const std::map<std::string, DebugCaptureArtifact>& artifacts) {
+  json result = json::object();
+  for (std::map<std::string, DebugCaptureArtifact>::const_iterator it =
+           artifacts.begin();
+       it != artifacts.end(); ++it) {
+    json item = json::object();
+    item["kind"] = it->second.kind;
+    item["path"] = it->second.relativePath;
+    item["size"] = it->second.size;
+    item["revision"] = it->second.revision;
+    result[it->first] = item;
+  }
+  return result;
 }
 
 json recoverableContent(const std::string& code, const std::string& detail,
@@ -927,6 +982,303 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
       outcome.isError = false;
       outcome.message = "Search completed";
       outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json vramProps = json::object();
+    vramProps["start"] = integerSchema(0, 1048576, true, true);
+    vramProps["length"] = integerSchema(1, 1048576, true, true);
+    json vramSchema = objectSchema(vramProps, {"start", "length"});
+    vramSchema["type"] = json::array({"boolean", "object"});
+
+    json conditionProps = json::object();
+    conditionProps["kind"] = enumSchema({"pcInSlot"});
+    conditionProps["block"] = integerSchema(0, 255, true, true);
+    json conditionSchema = objectSchema(conditionProps, {"kind", "block"});
+
+    json breakpointProps = json::object();
+    breakpointProps["label"] = stringSchema(0);
+    breakpointProps["address"] = integerSchema(0, 65535, true, true);
+    breakpointProps["condition"] = conditionSchema;
+    json breakpointSchema = objectSchema(breakpointProps, {"address"});
+
+    json inputProps = json::object();
+    inputProps["time"] = numberSchema(0.0, true);
+    inputProps["kind"] = enumSchema({"type", "key", "joy", "button"});
+    inputProps["text"] = stringSchema(1);
+    inputProps["key"] = stringSchema(1);
+    inputProps["duration"] = numberSchema(0.0, true);
+    inputProps["direction"] = enumSchema({"left", "right", "up", "down"});
+    inputProps["state"] = enumSchema({"down", "up"});
+    inputProps["button"] = enumSchema({"a", "b"});
+    json inputSchema = objectSchema(inputProps, {"time", "kind"});
+
+    json props = json::object();
+    props["path"] = stringSchema(1);
+    props["machine"] = stringSchema(1);
+    props["delaySeconds"] = numberSchema(0.0, true);
+    props["screenshot"] = booleanSchema();
+    props["screenshotMode"] = enumSchema({"scaled", "raw"});
+    props["vram"] = vramSchema;
+    props["breakpoints"] = arraySchema(breakpointSchema);
+    props["input"] = arraySchema(inputSchema);
+    props["accelerate"] = booleanSchema();
+    props["throttle"] = enumSchema({"on", "off"});
+    props["includeCpuRegisters"] = booleanSchema();
+    props["timeoutSeconds"] = integerSchema(1, 3600, true, true);
+
+    McpToolDefinition tool;
+    tool.name = "capture_msx_memory";
+    tool.title = "Capture MSX memory and screen in openMSX";
+    tool.description =
+        "Run a workspace ROM in openMSX and capture RAM 0xC000-0xFFFF, "
+        "optional VRAM/VDP registers, optional CPU registers, and an optional "
+        "screenshot beside the ROM. Supports emulated-time fallback, "
+        "declarative pre-boot pcInSlot breakpoints, timed keyboard/joystick "
+        "input, and acceleration/throttle precedence. Returns a captureId.";
+    tool.inputSchema = toolInputSchema(props, {"path"});
+    tool.readOnlyHint = false;
+    tool.destructiveHint = true;
+    tool.idempotentHint = false;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>& cancellation)
+        -> McpToolOutcome {
+      if (!deps.debugCaptureService) {
+        return internalOutcome("Debug capture service is not configured");
+      }
+
+      DebugCaptureOptions options;
+      if (args.contains("machine")) {
+        options.machine = args.value("machine", std::string());
+      }
+      if (args.contains("delaySeconds")) {
+        options.delaySeconds = args.value("delaySeconds", 0.0);
+      }
+      if (args.contains("screenshot")) {
+        options.screenshot = args.value("screenshot", true);
+      }
+      if (args.contains("screenshotMode")) {
+        options.screenshotMode = args.value("screenshotMode", std::string());
+      }
+      if (args.contains("vram")) {
+        if (args["vram"].is_boolean()) {
+          options.vram.enabled = args["vram"].get<bool>();
+          options.vram.full = true;
+        } else if (args["vram"].is_object()) {
+          options.vram.enabled = true;
+          options.vram.full = false;
+          options.vram.start = args["vram"].value("start", 0);
+          options.vram.length = args["vram"].value("length", 0);
+        }
+      }
+      if (args.contains("breakpoints") && args["breakpoints"].is_array()) {
+        for (std::size_t i = 0; i < args["breakpoints"].size(); i++) {
+          const json& item = args["breakpoints"][i];
+          DebugCaptureBreakpoint breakpoint;
+          breakpoint.label = item.value("label", std::string());
+          breakpoint.address = item.value("address", 0);
+          if (item.contains("condition") &&
+              item["condition"].is_object()) {
+            breakpoint.hasCondition = true;
+            breakpoint.conditionKind =
+                item["condition"].value("kind", std::string());
+            breakpoint.conditionBlock =
+                item["condition"].value("block", 0);
+          }
+          options.breakpoints.push_back(breakpoint);
+        }
+      }
+      if (args.contains("input") && args["input"].is_array()) {
+        for (std::size_t i = 0; i < args["input"].size(); i++) {
+          const json& item = args["input"][i];
+          DebugInputEvent event;
+          event.time = item.value("time", 0.0);
+          event.kind = item.value("kind", std::string());
+          event.text = item.value("text", std::string());
+          event.key = item.value("key", std::string());
+          event.duration = item.value("duration", 0.1);
+          event.direction = item.value("direction", std::string());
+          event.state = item.value("state", std::string());
+          event.button = item.value("button", std::string());
+          options.input.push_back(event);
+        }
+      }
+      if (args.contains("accelerate")) {
+        options.accelerate = args.value("accelerate", false);
+      }
+      if (args.contains("throttle")) {
+        options.throttle = args.value("throttle", std::string());
+      }
+      if (args.contains("includeCpuRegisters")) {
+        options.includeCpuRegisters =
+            args.value("includeCpuRegisters", false);
+      }
+      if (args.contains("timeoutSeconds")) {
+        options.timeoutSeconds = args.value("timeoutSeconds", 120);
+      }
+
+      DebugCaptureSnapshot snapshot;
+      DebugCaptureError error;
+      if (!deps.debugCaptureService->capture(
+              args.value("path", std::string()), options, cancellation,
+              snapshot, error)) {
+        if (isValidationErrorCode(error.code)) {
+          return validationOutcome(error.code, error.message, error.hint);
+        }
+        if (error.code == "internal_error") {
+          return internalOutcome(error.message);
+        }
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["captureId"] = snapshot.id;
+      structured["trigger"] = snapshot.metadata.trigger;
+      structured["emulatedTime"] = snapshot.metadata.emulatedTime;
+      structured["machine"] = snapshot.metadata.machine;
+      structured["ramSize"] = snapshot.metadata.ramSize;
+      structured["screenshot"] = snapshot.metadata.screenshot;
+      structured["screenshotMode"] = snapshot.metadata.screenshotMode;
+      json vram = json::object();
+      vram["start"] = snapshot.metadata.vramStart;
+      vram["length"] = snapshot.metadata.vramLength;
+      vram["physicalSize"] = snapshot.metadata.vramPhysicalSize;
+      structured["vram"] = vram;
+      structured["artifacts"] = artifactsToJson(snapshot.artifacts);
+      if (snapshot.metadata.hasCpuRegisters) {
+        structured["registers"] =
+            registersToJson(snapshot.metadata.registers);
+      }
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "MSX memory capture completed";
+      outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json props = json::object();
+    props["captureId"] = stringSchema(1);
+    props["region"] = enumSchema({"ram", "vram", "vdpRegs", "cpuRegs"});
+    props["address"] = integerSchema(0, 262143, true, true);
+    props["length"] = integerSchema(1, 4096, true, true);
+
+    McpToolDefinition tool;
+    tool.name = "read_msx_memory";
+    tool.title = "Read captured MSX memory or registers";
+    tool.description =
+        "Read a bounded slice of RAM (CPU addresses 0xC000-0xFFFF), VRAM "
+        "(physical VRAM offsets), VDP registers, or CPU registers from a "
+        "captureId. Returns hex bytes, printable ASCII preview, region size, "
+        "and named Z80 register fields for cpuRegs. Default slice length is "
+        "256 bytes; maximum is 4096 bytes.";
+    tool.inputSchema =
+        toolInputSchema(props, {"captureId", "region"});
+    tool.readOnlyHint = true;
+    tool.destructiveHint = false;
+    tool.idempotentHint = true;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.debugCaptureService) {
+        return internalOutcome("Debug capture service is not configured");
+      }
+      bool hasAddress = args.contains("address");
+      bool hasLength = args.contains("length");
+      MsxMemoryReadResult result;
+      DebugCaptureError error;
+      if (!deps.debugCaptureService->readMemory(
+              args.value("captureId", std::string()),
+              args.value("region", std::string()), hasAddress,
+              args.value("address", 0), hasLength,
+              args.value("length", 0), result, error)) {
+        if (error.code == "internal_error") {
+          return internalOutcome(error.message);
+        }
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["captureId"] = args.value("captureId", std::string());
+      structured["region"] = result.region;
+      structured["regionStartAddress"] = result.regionStartAddress;
+      structured["address"] = result.address;
+      structured["length"] = result.length;
+      structured["regionSize"] = result.regionSize;
+      structured["hex"] = result.hex;
+      structured["ascii"] = result.ascii;
+      if (result.region == "cpuRegs") {
+        structured["registers"] = registersToJson(result.registers);
+      }
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "Memory region retrieved";
+      outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json props = json::object();
+    props["captureId"] = stringSchema(1);
+
+    McpToolDefinition tool;
+    tool.name = "get_msx_screenshot";
+    tool.title = "Get captured MSX screenshot";
+    tool.description =
+        "Return the PNG screenshot from a captureId as an MCP image content "
+        "block (image/png, base64), together with artifact metadata.";
+    tool.inputSchema = toolInputSchema(props, {"captureId"});
+    tool.readOnlyHint = true;
+    tool.destructiveHint = false;
+    tool.idempotentHint = true;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.debugCaptureService) {
+        return internalOutcome("Debug capture service is not configured");
+      }
+      std::vector<unsigned char> bytes;
+      DebugCaptureSnapshot snapshot;
+      DebugCaptureError error;
+      if (!deps.debugCaptureService->readScreenshot(
+              args.value("captureId", std::string()), bytes, snapshot,
+              error)) {
+        if (error.code == "internal_error") {
+          return internalOutcome(error.message);
+        }
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["captureId"] = snapshot.id;
+      structured["mimeType"] = "image/png";
+      structured["size"] = bytes.size();
+      std::map<std::string, DebugCaptureArtifact>::const_iterator artifact =
+          snapshot.artifacts.find("screenshot");
+      if (artifact != snapshot.artifacts.end()) {
+        structured["path"] = artifact->second.relativePath;
+        structured["revision"] = artifact->second.revision;
+      }
+      json image = json::object();
+      image["type"] = "image";
+      image["mimeType"] = "image/png";
+      image["data"] = base64Encode(bytes);
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "Screenshot retrieved";
+      outcome.structuredContent = structured;
+      outcome.extraContent.push_back(image);
       return outcome;
     };
     registry.add(tool);

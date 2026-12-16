@@ -6,11 +6,14 @@
 #ifndef TEST_MCP_SUPPORT_H_INCLUDED
 #define TEST_MCP_SUPPORT_H_INCLUDED
 
+#include <functional>
 #include <memory>
 #include <string>
 
 #include "compilation_options_mapper.h"
 #include "compilation_snapshot_store.h"
+#include "debug_capture_store.h"
+#include "debug_capture_types.h"
 #include "in_memory_resource_content_source.h"
 #include "in_memory_rom_writer.h"
 #include "in_memory_symbol_output_sink.h"
@@ -19,6 +22,8 @@
 #include "mcp_dispatcher.h"
 #include "mcp_tool_handlers.h"
 #include "mcp_tool_registry.h"
+#include "msx_debug_capture_service.h"
+#include "msx_memory_reader.h"
 #include "snapshot_staleness_checker.h"
 #include "source_search_service.h"
 #include "test_support.h"
@@ -61,6 +66,31 @@ inline nlohmann::json makeMcpToolCall(const std::string& name,
   return makeMcpRequest("tools/call", params, id);
 }
 
+class TestDebugCaptureRunner : public DebugCaptureRunner {
+ public:
+  int calls;
+  DebugCaptureExecutionRequest lastRequest;
+  std::function<bool(const DebugCaptureExecutionRequest&,
+                     const std::shared_ptr<CancellationToken>&,
+                     DebugCaptureExecutionResult&)>
+      handler;
+
+  TestDebugCaptureRunner() : calls(0) {}
+
+  bool execute(
+      const DebugCaptureExecutionRequest& request,
+      const std::shared_ptr<CancellationToken>& cancellation,
+      DebugCaptureExecutionResult& result) override {
+    calls++;
+    lastRequest = request;
+    if (handler) return handler(request, cancellation, result);
+    result.success = false;
+    result.errorCode = "emulator_failed";
+    result.errorMessage = "Test debug runner has no handler";
+    return false;
+  }
+};
+
 struct McpTestFixture {
   std::shared_ptr<InMemoryWorkspaceFileSystem> fs;
   std::shared_ptr<WorkspacePathResolver> resolver;
@@ -73,6 +103,10 @@ struct McpTestFixture {
   std::shared_ptr<WorkspaceResourceContentSource> resourceContent;
   std::shared_ptr<InMemorySymbolOutputSink> symbolSink;
   std::shared_ptr<InMemoryRomWriter> romWriter;
+  std::shared_ptr<TestDebugCaptureRunner> debugCaptureRunner;
+  std::shared_ptr<DebugCaptureStore> debugCaptureStore;
+  std::shared_ptr<MsxMemoryReader> memoryReader;
+  std::shared_ptr<MsxDebugCaptureService> debugCaptureService;
   std::shared_ptr<McpToolRegistry> registry;
   std::shared_ptr<McpDispatcher> dispatcher;
   std::shared_ptr<McpToolHandlers> handlers;
@@ -96,6 +130,11 @@ struct McpTestFixture {
         std::make_shared<WorkspaceResourceContentSource>(fs, resolver);
     symbolSink = std::make_shared<InMemorySymbolOutputSink>();
     romWriter = std::make_shared<InMemoryRomWriter>();
+    debugCaptureRunner = std::make_shared<TestDebugCaptureRunner>();
+    debugCaptureStore = std::make_shared<DebugCaptureStore>();
+    memoryReader = std::make_shared<MsxMemoryReader>(fs);
+    debugCaptureService = std::make_shared<MsxDebugCaptureService>(
+        fs, resolver, debugCaptureRunner, debugCaptureStore, memoryReader);
 
     McpToolDependencies deps;
     deps.workspaceFileSystem = fs;
@@ -111,6 +150,10 @@ struct McpTestFixture {
     deps.symbolOutputSink = symbolSink;
     deps.romWriter = romWriter;
     deps.moduleLibrary = nullptr;
+    deps.debugCaptureRunner = debugCaptureRunner;
+    deps.debugCaptureStore = debugCaptureStore;
+    deps.debugCaptureService = debugCaptureService;
+    deps.memoryReader = memoryReader;
 
     registry = std::make_shared<McpToolRegistry>();
     handlers = std::make_shared<McpToolHandlers>(deps);

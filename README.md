@@ -56,6 +56,17 @@ Workflow tools:
 - `get_symbols` and `get_compilation_debug` read an explicit `compilationId`. They report `compilation_stale` after a dependency file changes; recompile to refresh the snapshot.
 - `get_line`, `get_lines`, `set_line`, `insert_line`, and `delete_line` edit workspace text files with 1-based physical lines, atomic writes, preserved line endings, and optional `expectedRevision` checks.
 - `search_source` uses a restricted safe ECMAScript regex: patterns are limited to 256 bytes, and backreferences, lookarounds, named groups, and nested or ambiguous quantifiers are rejected. Searches return at most 500 matches per page (default 100), with deterministic ordering and bounded scanned lines/bytes.
+- `capture_msx_memory` runs a workspace ROM in openMSX and writes deterministic artifacts beside the ROM: `<base>.ram-c000-ffff.bin` (16 KiB, CPU addresses `0xC000..0xFFFF`), optional `<base>.screen.png`, VRAM/VDP register data, optional CPU registers, and optional `<base>.capture.txt`. It supports emulated-time fallback capture (default 5 seconds), declarative pre-boot breakpoints (`pcInSlot` conditions only), timed keyboard/joystick input events, acceleration/throttle precedence, and an explicit `captureId` retained for one hour (maximum eight handles). Raw Tcl conditions/scripts and custom kernel rebuild flows are not exposed.
+- `read_msx_memory` reads bounded slices of `ram`, `vram`, `vdpRegs`, or `cpuRegs` from a `captureId` and returns hex/ASCII data plus named Z80 registers. Default slice length is 256 bytes (maximum 4096).
+- `get_msx_screenshot` returns the screenshot as an MCP `image/png` content block plus path/size metadata.
+
+The openMSX launcher is configured only at MCP server startup through trusted environment variables: `OPENMSX_EXECUTABLE` (default `openmsx`), `OPENMSX_ARGS` (shell-word list parsed without shell evaluation), `OPENMSX_FLATPAK_APP`, and `MSX_DEBUG_SETTINGS`. Tool calls cannot select an arbitrary executable or raw Tcl. Joystick input events require an X11 display and `python-xlib`; without them the tool reports `joystick_unavailable` instead of silently skipping the events.
+
+An optional live openMSX smoke check is available (it skips cleanly when openMSX or a display is unavailable):
+
+```bash
+make -C tests/integration mcp-live-smoke
+```
 
 ### 📚 VERSION HISTORY AND REFERENCE GUIDE
 

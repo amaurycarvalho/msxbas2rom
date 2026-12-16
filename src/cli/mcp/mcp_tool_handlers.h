@@ -5,9 +5,13 @@
 
 class CompilationOptionsMapper;
 class CompilationSnapshotStore;
+class DebugCaptureRunner;
+class DebugCaptureStore;
 class KernelImage;
 class KernelModuleLibrary;
 class McpToolRegistry;
+class MsxDebugCaptureService;
+class MsxMemoryReader;
 class ResourceContentSource;
 class RomWriter;
 class SnapshotStalenessChecker;
@@ -32,6 +36,10 @@ struct McpToolDependencies {
   std::shared_ptr<SymbolOutputSink> symbolOutputSink;
   std::shared_ptr<RomWriter> romWriter;
   std::shared_ptr<KernelModuleLibrary> moduleLibrary;
+  std::shared_ptr<DebugCaptureRunner> debugCaptureRunner;
+  std::shared_ptr<DebugCaptureStore> debugCaptureStore;
+  std::shared_ptr<MsxDebugCaptureService> debugCaptureService;
+  std::shared_ptr<MsxMemoryReader> memoryReader;
 };
 
 class McpToolHandlers {

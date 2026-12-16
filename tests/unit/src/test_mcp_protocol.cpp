@@ -68,7 +68,7 @@ TEST_SUITE("MCP protocol") {
     std::vector<std::string> sorted = names;
     std::sort(sorted.begin(), sorted.end());
     CHECK(names == sorted);
-    CHECK(names.size() == 9);
+    CHECK(names.size() == 12);
   }
 
   TEST_CASE("Per-request metadata is required and stateless") {
