@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "build_path_policy.h"
+#include "cancellation_token.h"
 #include "logger.h"
 #include "resource_content_source.h"
 #include "resource_data_reader.h"
@@ -89,6 +90,10 @@ bool ResourceManager::buildMap(int baseSegment, int baseAddress) {
   vector<unsigned char*> copyFrom, copyTo;
   vector<int> copySize;
 
+  if (cancellationToken && cancellationToken->isCancelled()) {
+    logger->error("Compilation cancelled");
+    return false;
+  }
   resourcesUnpackedSize = mapSize;  //! include resource map size
   resourcesPackedSize = mapSize;
 
@@ -213,4 +218,9 @@ bool ResourceManager::buildMap(int baseSegment, int baseAddress) {
   }
 
   return true;
+}
+
+void ResourceManager::setCancellationToken(
+    shared_ptr<CancellationToken> token) {
+  cancellationToken = token;
 }

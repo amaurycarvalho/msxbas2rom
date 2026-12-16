@@ -7,7 +7,9 @@
 
 #include "build_path_policy.h"
 #include "lexeme.h"
+#include "resource_content_source.h"
 #include "resources.h"
+#include "tag_node.h"
 
 void CompilerFileStatementStrategy::cmd_file(
     shared_ptr<CompilerContext> context) {
@@ -25,7 +27,15 @@ void CompilerFileStatementStrategy::cmd_file(
         lexeme->subtype == Lexeme::subtype_string) {
       lexeme->name = "FILE";
       filename = build_path::removeQuotes(lexeme->value);
-      context->getResourceManager()->addFile(filename, opts.inputPath);
+      {
+        string sourceFile =
+            context->getCurrentTag() ? context->getCurrentTag()->sourceFile : "";
+        if (context->getResourceManager()->contentSource) {
+          context->getResourceManager()->contentSource->setReferencingFile(
+              sourceFile);
+        }
+        context->getResourceManager()->addFile(filename, opts.inputPath);
+      }
     } else {
       context->syntaxError("Invalid parameter in FILE keyword");
     }

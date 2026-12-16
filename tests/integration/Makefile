@@ -10,7 +10,7 @@ SCENARIO ?=
 PROGRAM ?=
 REGRESSION_ARGS := $(if $(strip $(SCENARIO)),--scenario "$(SCENARIO)") $(if $(strip $(PROGRAM)),--program "$(PROGRAM)")
 
-.PHONY: all run setup build clean cli-characterization regression regression-baseline regression-list
+.PHONY: all run setup build clean cli-characterization mcp-integration regression regression-baseline regression-list
 
 all:
 	@echo "📌 Run integration test: make run"
@@ -26,7 +26,7 @@ regression-baseline:
 regression-list:
 	@$(REGRESSION_PY) list $(REGRESSION_ARGS)
 
-run: setup cli-characterization build self-contained forced-overflow game-graphics-perf clean
+run: setup cli-characterization build self-contained forced-overflow game-graphics-perf mcp-integration clean
 	@echo "✅ Integration test finished"
 
 game-graphics-perf:
@@ -70,6 +70,10 @@ build:
 cli-characterization:
 	@echo "🧭 Running CLI characterization..."
 	@APP_PATH="$(APP_PATH)" ./cli/run_cli_characterization.sh
+
+mcp-integration:
+	@echo "🔌 Running MCP stdio integration test..."
+	@APP_PATH="$(APP_PATH)" python3 cli/run_mcp_integration.py
 
 clean: 
 	@echo "🧹 Cleaning ROM files..."

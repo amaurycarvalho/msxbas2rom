@@ -25,6 +25,7 @@ class ResourceManager;
 class Logger;
 class RomArtifact;
 class RomWriter;
+class CancellationToken;
 
 using namespace std;
 
@@ -43,6 +44,7 @@ class Rom {
   shared_ptr<RomArtifact> artifact;
   vector<KernelModulePlacement> overflowPlacements;
   KernelPackingResult packingResult;
+  shared_ptr<CancellationToken> cancellationToken;
 
   int resourceAddress, resourceSegment;
 
@@ -100,6 +102,7 @@ class Rom {
    * @return True, if success
    */
   bool build(shared_ptr<Compiler> compiler);
+  void setCancellationToken(shared_ptr<CancellationToken> token);
 };
 
 #endif  // ROM_H_INCLUDED

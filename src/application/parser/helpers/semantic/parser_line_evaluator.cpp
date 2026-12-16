@@ -43,6 +43,7 @@ bool ParserLineEvaluator::evaluateLine(
       tag->name = lexeme->value;
       tag->value = tag->name;
       tag->lexerLine = lexerLine;
+      tag->sourceFile = ctx->getCurrentFile();
       ctx->getTags().push_back(tag);
       ctx->getTag() = tag;
 
@@ -81,6 +82,7 @@ bool ParserLineEvaluator::evaluateLine(
         tag->name = "DIRECTIVE";
         tag->value = tag->name;
         tag->lexerLine = lexerLine;
+        tag->sourceFile = ctx->getCurrentFile();
         ctx->getTags().push_back(tag);
         ctx->getTag() = tag;
 

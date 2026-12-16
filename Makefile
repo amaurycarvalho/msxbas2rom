@@ -37,10 +37,12 @@ ifeq ($(OS),Windows_NT)
 else
  UNAME_S := $(shell uname -s)
  ifeq ($(UNAME_S),Linux)
-   OSFLAG += -D LINUX
+   OSFLAG += -D LINUX -pthread
+   LDFLAGS += -pthread
  endif
  ifeq ($(UNAME_S),Darwin)
-   OSFLAG += -D MacOS
+   OSFLAG += -D MacOS -pthread
+   LDFLAGS += -pthread
    LDFLAGS_PLUS = 
  endif
 endif

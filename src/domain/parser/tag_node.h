@@ -25,6 +25,7 @@ class TagNode {
  public:
   string name;
   string value;
+  string sourceFile;
   vector<shared_ptr<ActionNode>> actions;
   shared_ptr<LexerLineContext> lexerLine;
 

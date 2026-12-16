@@ -36,6 +36,7 @@ class ParserContext {
   //! support objects
   shared_ptr<Lexer> lexer;
   shared_ptr<BuildOptions> opts;
+  string currentFile;
 
   //! support helpers
   shared_ptr<ParserStatementStrategyFactory> statementStrategyFactory;
@@ -76,6 +77,7 @@ class ParserContext {
  public:
   shared_ptr<Lexer>& getLexer() { return lexer; }
   shared_ptr<BuildOptions>& getOpts() { return opts; }
+  string& getCurrentFile() { return currentFile; }
   shared_ptr<ParserStatementStrategyFactory>& getStatementStrategyFactory() {
     return statementStrategyFactory;
   }

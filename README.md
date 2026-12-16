@@ -40,6 +40,23 @@ msxbas2rom
 
 See more on the [Getting Started](https://github.com/amaurycarvalho/msxbas2rom/wiki/Gettingstarted) project wiki page.
 
+### 🤖 EMBEDDED MCP SERVER
+
+Start the embedded MCP server over stdio for AI agents:
+
+```bash
+msxbas2rom --mcp --workspace /path/to/project
+```
+
+`--workspace` is optional and defaults to the current directory. The server uses newline-delimited JSON-RPC 2.0 for protocol revision `2026-07-28`, writes only JSON-RPC messages to stdout, logs to stderr, and opens no network ports. It exits cleanly when stdin closes.
+
+Workflow tools:
+
+- `compile_program` compiles a workspace source with typed CLI options and returns an opaque `compilationId`, artifact metadata, statistics, and diagnostics. Snapshots are kept in memory for one hour with at most eight handles and are lost when the server restarts.
+- `get_symbols` and `get_compilation_debug` read an explicit `compilationId`. They report `compilation_stale` after a dependency file changes; recompile to refresh the snapshot.
+- `get_line`, `get_lines`, `set_line`, `insert_line`, and `delete_line` edit workspace text files with 1-based physical lines, atomic writes, preserved line endings, and optional `expectedRevision` checks.
+- `search_source` uses a restricted safe ECMAScript regex: patterns are limited to 256 bytes, and backreferences, lookarounds, named groups, and nested or ambiguous quantifiers are rejected. Searches return at most 500 matches per page (default 100), with deterministic ordering and bounded scanned lines/bytes.
+
 ### 📚 VERSION HISTORY AND REFERENCE GUIDE
 
 See the current version with command line below:

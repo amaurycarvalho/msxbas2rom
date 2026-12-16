@@ -10,6 +10,7 @@
 
 #include "build_options.h"
 #include "build_options_resolver.h"
+#include "cancellation_token.h"
 #include "lexer_line_evaluator.h"
 #include "logger.h"
 #include "source_document.h"
@@ -45,6 +46,10 @@ bool Lexer::load(shared_ptr<BuildOptions> opts) {
 
   if (opts) logger->setFile(opts->inputFilename);
 
+  if (cancellationToken && cancellationToken->isCancelled()) {
+    logger->error("Compilation cancelled");
+    return false;
+  }
   if (!sourceResolver) {
     logger->error("Source resolver is not configured");
     return false;
@@ -85,6 +90,10 @@ bool Lexer::evaluate() {
   int lineNumber = 0;
   logger->debug("Displaying lexical analysis:");
   for (auto& lexerLine : lines) {
+    if (cancellationToken && cancellationToken->isCancelled()) {
+      logger->error("Compilation cancelled");
+      return false;
+    }
     logger->setLineNumber(++lineNumber);
     if (lexerLine) {
       if (!lexerLine->evaluate()) {
@@ -115,4 +124,8 @@ shared_ptr<Logger> Lexer::getLogger() {
 
 shared_ptr<SourceResolver> Lexer::getSourceResolver() {
   return sourceResolver;
+}
+
+void Lexer::setCancellationToken(shared_ptr<CancellationToken> token) {
+  cancellationToken = token;
 }

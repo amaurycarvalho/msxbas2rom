@@ -16,6 +16,10 @@
 #include "file_rom_writer.h"
 #include "file_source_resolver.h"
 #include "file_symbol_output_sink.h"
+#include "file_workspace_file_system.h"
+#include "stdio_mcp_stream.h"
+#include "workspace_path_resolver.h"
+#include "workspace_service.h"
 #include "rom_artifact.h"
 #include "source_document.h"
 #include "test_temp_dir.h"
@@ -110,6 +114,85 @@ TEST_SUITE("File adapters") {
     CHECK(sink.writeText(temp.file("no_such_dir/x.sym"), "x") == false);
     CHECK(sink.writeBinary(temp.file("no_such_dir/x.elf"),
                            std::vector<unsigned char>{1}) == false);
+  }
+  TEST_CASE("FileWorkspaceFileSystem reads, lists, and atomically writes files") {
+    TestTempDir temp;
+    writeTextFile(temp, "existing.bas", "10 A=1\r\n20 B=2\r\n");
+    writeTextFile(temp, "other.txt", "text");
+    FileWorkspaceFileSystem fs;
+
+    std::string canonical, error;
+    REQUIRE(fs.canonicalize(temp.path(), canonical, error) == true);
+    CHECK(fs.isDirectory(canonical) == true);
+    CHECK(fs.exists(temp.file("existing.bas")) == true);
+    CHECK(fs.isRegularFile(temp.file("existing.bas")) == true);
+
+    std::string content;
+    REQUIRE(fs.readText(temp.file("existing.bas"), content, error) == true);
+    CHECK(content == "10 A=1\r\n20 B=2\r\n");
+
+    std::vector<std::string> names;
+    REQUIRE(fs.listDirectory(temp.path(), names, error) == true);
+    bool found = false;
+    for (std::size_t i = 0; i < names.size(); i++) {
+      if (names[i] == "existing.bas") found = true;
+    }
+    CHECK(found);
+
+    REQUIRE(fs.writeTextAtomic(temp.file("existing.bas"),
+                               "10 A=3\r\n", error) == true);
+    REQUIRE(fs.readText(temp.file("existing.bas"), content, error) == true);
+    CHECK(content == "10 A=3\r\n");
+    CHECK(fs.writeTextAtomic(temp.file("missing/out.bas"), "x", error) ==
+          false);
+  }
+
+  TEST_CASE("WorkspaceService edits real files preserving CRLF") {
+    TestTempDir temp;
+    writeTextFile(temp, "edit.bas", "10 A=1\r\n20 B=2\r\n");
+    auto fs = std::make_shared<FileWorkspaceFileSystem>();
+    auto resolver = std::make_shared<WorkspacePathResolver>(fs);
+    WorkspaceError error;
+    REQUIRE(resolver->initialize(temp.path(), error) == true);
+    WorkspaceService service(fs, resolver);
+
+    WorkspaceLineReadResult read;
+    REQUIRE(service.getLine("edit.bas", 1, read, error) == true);
+    CHECK(read.text == "10 A=1");
+    WorkspaceLineWriteResult written;
+    REQUIRE(service.setLine("edit.bas", 1, "15 A=3", read.revision, written,
+                            error) == true);
+    std::ifstream input(temp.file("edit.bas").c_str(), std::ios::binary);
+    REQUIRE(input.good());
+    std::string content((std::istreambuf_iterator<char>(input)),
+                        std::istreambuf_iterator<char>());
+    CHECK(content == "15 A=3\r\n20 B=2\r\n");
+  }
+
+  TEST_CASE("StdioMcpStream reads lines and writes one JSON line per message") {
+    FILE* inputFile = std::tmpfile();
+    FILE* outputFile = std::tmpfile();
+    REQUIRE(inputFile != nullptr);
+    REQUIRE(outputFile != nullptr);
+    std::fputs("first\r\nsecond\n", inputFile);
+    std::rewind(inputFile);
+
+    StdioMcpStream stream(inputFile, outputFile);
+    std::string line;
+    REQUIRE(stream.readLine(line) == true);
+    CHECK(line == "first");
+    REQUIRE(stream.readLine(line) == true);
+    CHECK(line == "second");
+    CHECK(stream.readLine(line) == false);
+    CHECK(stream.writeLine("{\"ok\":true}") == true);
+    stream.flush();
+
+    std::rewind(outputFile);
+    char buffer[128] = {0};
+    std::size_t count = std::fread(buffer, 1, sizeof(buffer) - 1, outputFile);
+    CHECK(std::string(buffer, count) == "{\"ok\":true}\n");
+    std::fclose(inputFile);
+    std::fclose(outputFile);
   }
 }
 

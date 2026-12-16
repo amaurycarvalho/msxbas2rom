@@ -11,12 +11,27 @@
 
 #include "build_options_resolver.h"
 
-BuildOptionsSetup::BuildOptionsSetup() : BuildOptions() {
+BuildOptionsSetup::BuildOptionsSetup()
+    : BuildOptions(), compileOptionSpecified(false) {
   setupParser();
 }
 
-BuildOptionsSetup::BuildOptionsSetup(string filename) : BuildOptions(filename) {
+BuildOptionsSetup::BuildOptionsSetup(string filename)
+    : BuildOptions(filename), compileOptionSpecified(false) {
   setupParser();
+}
+
+void BuildOptionsSetup::markCompileOption() {
+  compileOptionSpecified = true;
+}
+
+bool BuildOptionsSetup::hasMcpIncompatibleOptions() const {
+  return !inputFilename.empty() || !inputPath.empty() || !outputPath.empty() ||
+         compileOptionSpecified || autoROM || pinGameGraphics || debug ||
+         quiet || help || version || doc || history || vscode || lineNumber ||
+         symbols != SymbolsMode::None || !forceOverflowModules.empty() ||
+         turbo || noStripRemLines ||
+         compileMode != CompileMode::Plain;
 }
 
 void BuildOptionsSetup::setupParser() {
@@ -35,6 +50,12 @@ void BuildOptionsSetup::setupParser() {
                    [&](const std::string&) { history = true; });
   parser.addOption("", "--vscode", "Initialize a VSCode MSX-BASIC project",
                    false, false, [&](const std::string&) { vscode = true; });
+  parser.addOption("", "--mcp", "Start embedded MCP server over stdio", false,
+                   false, [&](const std::string&) { mcp = true; });
+  parser.addOption("", "--workspace",
+                   "Workspace root for MCP server (default=current directory)",
+                   true, false,
+                   [&](const std::string& val) { workspace = val; });
 
   /// path options setup
   parser.addOption("-i", "--inputPath", "Input path (default=source file path)",
@@ -47,73 +68,78 @@ void BuildOptionsSetup::setupParser() {
   /// compile options setup
   parser.addOption(
       "-c", "--compile", "Compile mode (default=Plain ROM)", false, false,
-      [&](const std::string&) { compileMode = CompileMode::Plain; });
+      [&](const std::string&) { markCompileOption(); compileMode = CompileMode::Plain; });
   parser.addOption(
       "-0", "--plain", "Plain ROM type (a.k.a. Linear)", false, false,
-      [&](const std::string&) { compileMode = CompileMode::Plain; });
+      [&](const std::string&) { markCompileOption(); compileMode = CompileMode::Plain; });
   parser.addOption(
       "-x", "--megarom", "MegaROM type (default=ASCII8)", false, false,
-      [&](const std::string&) { compileMode = CompileMode::ASCII8; });
+      [&](const std::string&) { markCompileOption(); compileMode = CompileMode::ASCII8; });
   parser.addOption(
       "-8", "--ascii8", "ASCII8 MegaROM type", false, false,
-      [&](const std::string&) { compileMode = CompileMode::ASCII8; });
+      [&](const std::string&) { markCompileOption(); compileMode = CompileMode::ASCII8; });
   parser.addOption(
       "-k", "--scc", "KonamiSCC MegaROM type", false, false,
-      [&](const std::string&) { compileMode = CompileMode::KonamiSCC; });
+      [&](const std::string&) { markCompileOption(); compileMode = CompileMode::KonamiSCC; });
   parser.addOption("-4", "--konami", "Konami4 MegaROM type", false, false,
                    [&](const std::string&) {
+                     markCompileOption();
                      compileMode = CompileMode::Konami4;
                    });
   parser.addOption("-6", "--ascii16", "ASCII16 MegaROM type", false, false,
                    [&](const std::string&) {
+                     markCompileOption();
                      compileMode = CompileMode::ASCII16;
                    });
   parser.addOption("-7", "--ascii16x", "ASCII16-X MegaROM type", false, false,
                    [&](const std::string&) {
+                     markCompileOption();
                      compileMode = CompileMode::ASCII16X;
                    });
   parser.addOption("-a", "--auto",
                    "Auto ROM mode (fallback from Plain ROM to ASCII8 MegaROM)",
-                   false, false, [&](const std::string&) { autoROM = true; });
+                   false, false, [&](const std::string&) { markCompileOption(); autoROM = true; });
   parser.addOption("", "--pin-game-graphics",
                    "Keep game graphics resident or fail placement", false,
                    false, [&](const std::string&) {
+                     markCompileOption();
                      pinGameGraphics = true;
                    });
   parser.addOption("", "--force-overflow-module",
                    "Force a module id into overflow (diagnostics/testing)", true,
                    false, [&](const std::string& val) {
+                     markCompileOption();
                      forceOverflowModules.push_back(val);
                    });
   parser.addOption("", "--symbol", "Generate symbols in .symbol format", false,
                    false,
-                   [&](const std::string&) { symbols = SymbolsMode::Symbol; });
+                   [&](const std::string&) { markCompileOption(); symbols = SymbolsMode::Symbol; });
   parser.addOption("-s", "--noi", "Generate symbols in .noi format", false,
                    false,
-                   [&](const std::string&) { symbols = SymbolsMode::NoICE; });
+                   [&](const std::string&) { markCompileOption(); symbols = SymbolsMode::NoICE; });
   parser.addOption("", "--noice", "Generate symbols in .noi format", false,
                    false,
-                   [&](const std::string&) { symbols = SymbolsMode::NoICE; });
+                   [&](const std::string&) { markCompileOption(); symbols = SymbolsMode::NoICE; });
   parser.addOption("", "--omds", "Generate symbols in .omds format", false,
                    false,
-                   [&](const std::string&) { symbols = SymbolsMode::Omds; });
+                   [&](const std::string&) { markCompileOption(); symbols = SymbolsMode::Omds; });
   parser.addOption("", "--cdb", "Generate symbols in .cdb format", false, false,
-                   [&](const std::string&) { symbols = SymbolsMode::Cdb; });
+                   [&](const std::string&) { markCompileOption(); symbols = SymbolsMode::Cdb; });
   parser.addOption("", "--elf", "Generate symbols in .elf format", false, false,
-                   [&](const std::string&) { symbols = SymbolsMode::Elf; });
+                   [&](const std::string&) { markCompileOption(); symbols = SymbolsMode::Elf; });
   parser.addOption("-l", "--lin",
                    "Write the MSX-BASIC line numbers in the binary code", false,
-                   false, [&](const std::string&) { lineNumber = true; });
+                   false, [&](const std::string&) { markCompileOption(); lineNumber = true; });
 
   /// pcoded options setup (deprecated)
   parser.addOption(
       "-p", "--pcode", "Tokenized p-code mode", false, true,
-      [&](const std::string&) { compileMode = CompileMode::Pcoded; });
+      [&](const std::string&) { markCompileOption(); compileMode = CompileMode::Pcoded; });
   parser.addOption("-t", "--turbo",
                    "P-coded turbo mode (or use CALL TURBO instructions)", false,
-                   true, [&](const std::string&) { turbo = true; });
+                   true, [&](const std::string&) { markCompileOption(); turbo = true; });
   parser.addOption("-N", "--nsr", "P-coded no strip remark lines", false, true,
-                   [&](const std::string&) { noStripRemLines = true; });
+                   [&](const std::string&) { markCompileOption(); noStripRemLines = true; });
 }
 
 bool BuildOptionsSetup::parse(int argc, char* argv[]) {

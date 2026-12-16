@@ -167,6 +167,38 @@ TEST_SUITE("Options") {
     CHECK(opts.error == true);
     CHECK(opts.errorMessage.find("Unexpected argument") != std::string::npos);
   }
+
+  TEST_CASE("Parses MCP server and workspace options") {
+    BuildOptionsSetup opts;
+    char arg0[] = "msxbas2rom";
+    char arg1[] = "--mcp";
+    char arg2[] = "--workspace";
+    char arg3[] = "project";
+    char* argv[] = {arg0, arg1, arg2, arg3};
+
+    REQUIRE(opts.parse(4, argv) == true);
+    CHECK(opts.mcp == true);
+    CHECK(opts.workspace == "project");
+    CHECK(opts.inputFilename.empty());
+    CHECK(opts.hasMcpIncompatibleOptions() == false);
+  }
+
+  TEST_CASE("Rejects compile options and files combined with MCP mode") {
+    BuildOptionsSetup withFile;
+    char arg0[] = "msxbas2rom";
+    char arg1[] = "--mcp";
+    char arg2[] = "program.bas";
+    char* argvFile[] = {arg0, arg1, arg2};
+    REQUIRE(withFile.parse(3, argvFile) == true);
+    CHECK(withFile.hasMcpIncompatibleOptions() == true);
+
+    BuildOptionsSetup withDebug;
+    char arg3[] = "--debug";
+    char* argvDebug[] = {arg0, arg1, arg3};
+    REQUIRE(withDebug.parse(3, argvDebug) == true);
+    CHECK(withDebug.hasMcpIncompatibleOptions() == true);
+  }
+
 }
 
 TEST_SUITE("CommandLineParser") {

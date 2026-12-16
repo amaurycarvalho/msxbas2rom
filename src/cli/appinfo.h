@@ -63,6 +63,10 @@ Special options:
     --lin = write the MSX-BASIC line numbers in the binary code
     --vscode = initialize a VSCode MSX-BASIC project in the current path
 
+MCP options:
+    --mcp = start embedded MCP server over stdio
+    --workspace <dir> = workspace root for MCP server (default=current directory)
+
 Output: <filename.rom>
 
 See more information at:

@@ -15,6 +15,7 @@
 #include <map>
 
 #include "build_options.h"
+#include "cancellation_token.h"
 #include "compiler.h"
 #include "compiler_context.h"
 #include "cpu_workspace_context.h"
@@ -59,6 +60,11 @@ bool Rom::build(shared_ptr<Compiler> compiler) {
 
   if (!compiler) return false;
 
+  if (cancellationToken && cancellationToken->isCancelled()) {
+    logger->error("Compilation cancelled");
+    return false;
+  }
+
   if (!compiler->isCompiled()) return false;
 
   /// initialize data
@@ -78,15 +84,27 @@ bool Rom::build(shared_ptr<Compiler> compiler) {
   logger->debug("Adding kernel data...");
 
   if (!addKernel()) return false;
+  if (cancellationToken && cancellationToken->isCancelled()) {
+    logger->error("Compilation cancelled");
+    return false;
+  }
 
   /// add code page
 
   logger->debug("Adding compiled code...");
 
   if (!addCompiledCode()) return false;
+  if (cancellationToken && cancellationToken->isCancelled()) {
+    logger->error("Compilation cancelled");
+    return false;
+  }
 
   logger->debug("Adding overflow modules...");
   if (!addOverflowModules()) return false;
+  if (cancellationToken && cancellationToken->isCancelled()) {
+    logger->error("Compilation cancelled");
+    return false;
+  }
 
   // add resources pages
 
@@ -378,6 +396,11 @@ bool Rom::addOverflowModules() {
   }
 
   for (std::size_t i = 0; i < overflowPlacements.size(); i++) {
+    if (cancellationToken && cancellationToken->isCancelled()) {
+      logger->error("Compilation cancelled");
+      errorFound = true;
+      return false;
+    }
     const KernelModulePlacement& placement = overflowPlacements[i];
     const KernelModule* module = nullptr;
     for (std::size_t j = 0; j < moduleLibrary->modules().size(); j++) {
@@ -534,6 +557,11 @@ bool Rom::addCompiledCode() {
     pbuf += copyChunkSize;
     copyTotalSize = codeSize - copyChunkSize;
     while (copyTotalSize) {
+      if (cancellationToken && cancellationToken->isCancelled()) {
+        logger->error("Compilation cancelled");
+        errorFound = true;
+        return false;
+      }
       pages.emplace_back(0x4000);
       copyChunkSize = min(copyTotalSize, 0x4000);
       memcpy(pages.back().data(), pbuf, copyChunkSize);
@@ -771,6 +799,11 @@ bool Rom::assembleArtifact() {
   }
 
   for (std::size_t i = 0; i < pages.size(); i++) {
+    if (cancellationToken && cancellationToken->isCancelled()) {
+      logger->error("Compilation cancelled");
+      errorFound = true;
+      return false;
+    }
     artifact->pages.push_back(pages[i]);
     artifact->romSize += pages[i].size();
     pageCount++;
@@ -795,4 +828,8 @@ bool Rom::assembleArtifact() {
 
   artifact->diagnostics = logger->trace().toString();
   return true;
+}
+
+void Rom::setCancellationToken(shared_ptr<CancellationToken> token) {
+  cancellationToken = token;
 }

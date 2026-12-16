@@ -27,6 +27,21 @@
 #include <memory>
 #include <set>
 
+#include "compilation_options_mapper.h"
+#include "compilation_snapshot_store.h"
+#include "file_workspace_file_system.h"
+#include "mcp_dispatcher.h"
+#include "mcp_server.h"
+#include "mcp_tool_handlers.h"
+#include "mcp_tool_registry.h"
+#include "snapshot_staleness_checker.h"
+#include "source_search_service.h"
+#include "stdio_mcp_stream.h"
+#include "workspace_path_resolver.h"
+#include "workspace_resource_content_source.h"
+#include "workspace_service.h"
+#include "workspace_source_resolver.h"
+
 #include "build_options_resolver.h"
 #include "compilation_request.h"
 #include "compilation_use_case.h"
@@ -58,6 +73,65 @@ int runCli(int argc, char* argv[]) {
     printf("ERROR: Invalid parameter(s)\n%s\n", opts->errorMessage.c_str());
     return 1;
   };
+
+  if (opts->mcp) {
+    if (opts->hasMcpIncompatibleOptions()) {
+      fprintf(stderr, "ERROR: Invalid parameter(s) for --mcp\n");
+      return 1;
+    }
+
+    auto workspaceFs = make_shared<FileWorkspaceFileSystem>();
+    auto workspaceResolver =
+        make_shared<WorkspacePathResolver>(workspaceFs);
+    WorkspaceError workspaceError;
+    if (!workspaceResolver->initialize(opts->workspace, workspaceError)) {
+      fprintf(stderr, "ERROR: %s\n", workspaceError.message.c_str());
+      return 1;
+    }
+
+    auto workspaceService =
+        make_shared<WorkspaceService>(workspaceFs, workspaceResolver);
+    auto searchService =
+        make_shared<SourceSearchService>(workspaceFs, workspaceResolver);
+    auto snapshotStore = make_shared<CompilationSnapshotStore>();
+    auto stalenessChecker =
+        make_shared<SnapshotStalenessChecker>(workspaceFs, workspaceResolver);
+    auto optionsMapper =
+        make_shared<CompilationOptionsMapper>(workspaceFs, workspaceResolver);
+    auto mcpSourceResolver =
+        make_shared<WorkspaceSourceResolver>(workspaceFs, workspaceResolver);
+    auto mcpResourceSource = make_shared<WorkspaceResourceContentSource>(
+        workspaceFs, workspaceResolver);
+
+    McpToolDependencies dependencies;
+    dependencies.workspaceFileSystem = workspaceFs;
+    dependencies.workspaceResolver = workspaceResolver;
+    dependencies.workspaceService = workspaceService;
+    dependencies.searchService = searchService;
+    dependencies.snapshotStore = snapshotStore;
+    dependencies.stalenessChecker = stalenessChecker;
+    dependencies.optionsMapper = optionsMapper;
+    dependencies.sourceResolver = mcpSourceResolver;
+    dependencies.kernelImage = kernelImage;
+    dependencies.resourceContentSource = mcpResourceSource;
+    dependencies.symbolOutputSink = symbolOutputSink;
+    dependencies.romWriter = romWriter;
+    dependencies.moduleLibrary = moduleLibrary;
+
+    auto registry = make_shared<McpToolRegistry>();
+    McpToolHandlers handlers(dependencies);
+    handlers.registerTools(*registry);
+    auto dispatcher =
+        make_shared<McpDispatcher>(registry, "msxbas2rom", app_version);
+    auto stream = make_shared<StdioMcpStream>();
+    McpServer server(stream, dispatcher);
+    return server.run();
+  }
+
+  if (!opts->workspace.empty()) {
+    printf("ERROR: --workspace requires --mcp\n");
+    return 1;
+  }
 
   if (!opts->quiet) {
     bool footer = false;

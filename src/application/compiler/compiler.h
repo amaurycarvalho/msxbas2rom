@@ -37,6 +37,7 @@ class Logger;
 class KernelImage;
 class ResourceContentSource;
 class SymbolOutputSink;
+class CancellationToken;
 
 using namespace std;
 
@@ -49,6 +50,7 @@ class Compiler {
  private:
   shared_ptr<CompilerContext> context;
   shared_ptr<CpuWorkspaceContext> workspace;
+  shared_ptr<CancellationToken> cancellationToken;
 
  public:
   Compiler(shared_ptr<ICpuOpcodeWriter> cpu,
@@ -63,6 +65,7 @@ class Compiler {
    * @return True, if semanthic analysis success
    */
   bool build(shared_ptr<Parser> parser);
+  void setCancellationToken(shared_ptr<CancellationToken> token);
   int write(unsigned char* dest, int start_address);
 
   shared_ptr<CompilerContext> getContext() const;

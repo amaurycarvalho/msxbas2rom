@@ -35,6 +35,7 @@ class BuildOptions {
   bool help, debug, quiet, error;
   bool version, history, doc;
   bool vscode;
+  bool mcp;
 
   //! @brief Options flags
   //! @note for compiled mode only
@@ -49,6 +50,7 @@ class BuildOptions {
 
   //! @brief Options paths
   string inputPath, outputPath;
+  string workspace;
 
   //! @brief Options error message
   string errorMessage;
