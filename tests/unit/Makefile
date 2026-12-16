@@ -94,7 +94,7 @@ setup:
 	@mkdir -p $(BIN)
 
 coverage: run
-	@gcovr --root . --filter "$(SRC_ROOT)/" --filter "$(TEST_SRC)/" --exclude ".*doctest\.h$$" --json-summary=coverage-summary.json --json-summary-pretty --print-summary --fail-under-line 84
+	@gcovr --root . --filter "$(SRC_ROOT)/" --filter "$(TEST_SRC)/" --exclude ".*doctest\.h$$" --exclude ".*third_party/.*" --json-summary=coverage-summary.json --json-summary-pretty --print-summary --fail-under-line 84
 
 $(GENERATED_DEBUG_ASSETS): $(DEBUG_ASSET_SOURCES) ../../scripts/embed_debug_assets.py
 	@echo "📦 Generating embedded debug assets..."
