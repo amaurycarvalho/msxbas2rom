@@ -13,6 +13,8 @@
 #include "kernel_image.h"
 
 void CompilerCodeOptimizer::addByteOptimized(unsigned char byte) {
+  auto context = contextRef.lock();
+  if (!context) return;
   auto& cpu = *context->getCpu();
   auto& opts = *context->getOpts();
   auto& cpuctx = *cpu.context;
@@ -224,6 +226,8 @@ void CompilerCodeOptimizer::addByteOptimized(unsigned char byte) {
  * skipping the jump map
  */
 void CompilerCodeOptimizer::addKernelCall(unsigned int index) {
+  auto context = contextRef.lock();
+  if (!context) return;
   auto& cpu = *context->getCpu();
   if (index >= DISP_ENTRIES) __throw_range_error("Invalid kernel call");
 
@@ -238,6 +242,8 @@ void CompilerCodeOptimizer::addKernelCall(unsigned int index) {
 }
 
 void CompilerCodeOptimizer::addKernelCallNZ(unsigned char index) {
+  auto context = contextRef.lock();
+  if (!context) return;
   auto& cpu = *context->getCpu();
   if (index >= DISP_ENTRIES) __throw_range_error("Invalid kernel call");
 
@@ -252,17 +258,21 @@ void CompilerCodeOptimizer::addKernelCallNZ(unsigned char index) {
 }
 
 int CompilerCodeOptimizer::getKernelCallAddr(unsigned int address) {
+  auto context = contextRef.lock();
+  if (!context) return address;
   if (!context->getKernelImage()) return address;
   return context->getKernelImage()->resolveCall(address);
 }
 
 void CompilerCodeOptimizer::addLdHLmegarom() {
+  auto context = contextRef.lock();
+  if (!context) return;
   auto& cpu = *context->getCpu();
   cpu.addCmd(0xFF, 0x0000);
 }
 
 CompilerCodeOptimizer::CompilerCodeOptimizer(
     shared_ptr<CompilerContext> context)
-    : context(context) {}
+    : contextRef(context) {}
 
 CompilerCodeOptimizer::~CompilerCodeOptimizer() = default;

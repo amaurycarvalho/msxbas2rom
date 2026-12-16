@@ -20,7 +20,7 @@ using namespace std;
 
 class CompilerFixupResolver {
  private:
-  shared_ptr<CompilerContext> context;
+  weak_ptr<CompilerContext> contextRef;
 
  public:
   shared_ptr<FixNode> addFix(shared_ptr<Lexeme> lexeme);

@@ -247,8 +247,38 @@ ProcessResult SystemProcessExecutor::run(
     return result;
   }
 
+  std::vector<char*> argv;
+  argv.reserve(request.argv.size() + 1);
+  for (std::size_t i = 0; i < request.argv.size(); i++) {
+    argv.push_back(const_cast<char*>(request.argv[i].c_str()));
+  }
+  argv.push_back(nullptr);
+  char** argvData = argv.data();
+  const char* workingDirectory =
+      request.workingDirectory.empty() ? nullptr
+                                       : request.workingDirectory.c_str();
+
+  struct sigaction defaultAction;
+  defaultAction.sa_handler = SIG_DFL;
+  sigemptyset(&defaultAction.sa_mask);
+  defaultAction.sa_flags = 0;
+  sigset_t emptyMask;
+  sigemptyset(&emptyMask);
+  const int inheritedSignals[] = {SIGABRT, SIGFPE,  SIGILL,
+                                  SIGINT,  SIGSEGV, SIGTERM};
+  const std::size_t inheritedSignalCount =
+      sizeof(inheritedSignals) / sizeof(inheritedSignals[0]);
+  sigset_t blockedSignals;
+  sigemptyset(&blockedSignals);
+  for (std::size_t i = 0; i < inheritedSignalCount; i++) {
+    sigaddset(&blockedSignals, inheritedSignals[i]);
+  }
+  sigset_t previousMask;
+  (void)sigprocmask(SIG_BLOCK, &blockedSignals, &previousMask);
+
   pid_t pid = fork();
   if (pid < 0) {
+    (void)sigprocmask(SIG_SETMASK, &previousMask, nullptr);
     close(logFd);
     if (nullFd >= 0) close(nullFd);
     close(errorPipe[0]);
@@ -259,6 +289,11 @@ ProcessResult SystemProcessExecutor::run(
   }
 
   if (pid == 0) {
+    for (std::size_t i = 0; i < inheritedSignalCount; i++) {
+      (void)sigaction(inheritedSignals[i], &defaultAction, nullptr);
+    }
+    (void)sigprocmask(SIG_SETMASK, &emptyMask, nullptr);
+
     close(errorPipe[0]);
     setpgid(0, 0);
     if (nullFd >= 0) {
@@ -268,27 +303,20 @@ ProcessResult SystemProcessExecutor::run(
     dup2(logFd, STDOUT_FILENO);
     dup2(logFd, STDERR_FILENO);
     close(logFd);
-    if (!request.workingDirectory.empty()) {
-      if (chdir(request.workingDirectory.c_str()) != 0) {
-        int saved = errno;
-        ssize_t written = write(errorPipe[1], &saved, sizeof(saved));
-        (void)written;
-        _exit(127);
-      }
+    if (workingDirectory && chdir(workingDirectory) != 0) {
+      int saved = errno;
+      ssize_t written = write(errorPipe[1], &saved, sizeof(saved));
+      (void)written;
+      _exit(127);
     }
-    std::vector<char*> argv;
-    argv.reserve(request.argv.size() + 1);
-    for (std::size_t i = 0; i < request.argv.size(); i++) {
-      argv.push_back(const_cast<char*>(request.argv[i].c_str()));
-    }
-    argv.push_back(NULL);
-    execvp(argv[0], &argv[0]);
+    execvp(argvData[0], argvData);
     int saved = errno;
     ssize_t written = write(errorPipe[1], &saved, sizeof(saved));
     (void)written;
     _exit(127);
   }
 
+  (void)sigprocmask(SIG_SETMASK, &previousMask, nullptr);
   close(errorPipe[1]);
   close(logFd);
   if (nullFd >= 0) close(nullFd);

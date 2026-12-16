@@ -15,7 +15,7 @@ using namespace std;
 
 class CompilerVariableEmitter {
  private:
-  shared_ptr<CompilerContext> context;
+  weak_ptr<CompilerContext> contextRef;
 
  public:
   bool addVarAddress(shared_ptr<ActionNode> action);

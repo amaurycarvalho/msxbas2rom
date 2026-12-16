@@ -22,6 +22,8 @@
 
 shared_ptr<SymbolNode> CompilerSymbolResolver::getSymbol(
     shared_ptr<Lexeme> lexeme) {
+  auto context = contextRef.lock();
+  if (!context) return nullptr;
   unsigned int i, t = context->getSymbols().size();
   bool found = false;
   shared_ptr<SymbolNode> symbol;
@@ -46,6 +48,8 @@ shared_ptr<SymbolNode> CompilerSymbolResolver::getSymbol(
 
 shared_ptr<SymbolNode> CompilerSymbolResolver::addSymbol(
     shared_ptr<Lexeme> lexeme) {
+  auto context = contextRef.lock();
+  if (!context) return nullptr;
   shared_ptr<SymbolNode> symbol = getSymbol(lexeme);
 
   if (!symbol) {
@@ -61,6 +65,8 @@ shared_ptr<SymbolNode> CompilerSymbolResolver::addSymbol(
 
 shared_ptr<SymbolNode> CompilerSymbolResolver::getSymbol(
     shared_ptr<TagNode> tag) {
+  auto context = contextRef.lock();
+  if (!context) return nullptr;
   unsigned int i, t = context->getSymbols().size();
   bool found = false;
   shared_ptr<SymbolNode> symbol;
@@ -82,6 +88,8 @@ shared_ptr<SymbolNode> CompilerSymbolResolver::getSymbol(
 
 shared_ptr<SymbolNode> CompilerSymbolResolver::addSymbol(
     shared_ptr<TagNode> tag) {
+  auto context = contextRef.lock();
+  if (!context) return nullptr;
   shared_ptr<SymbolNode> symbol = getSymbol(tag);
 
   if (!symbol) {
@@ -96,6 +104,8 @@ shared_ptr<SymbolNode> CompilerSymbolResolver::addSymbol(
 }
 
 shared_ptr<SymbolNode> CompilerSymbolResolver::addSymbol(string line) {
+  auto context = contextRef.lock();
+  if (!context) return nullptr;
   unsigned int i, t = context->getSymbols().size();
   bool found = false;
   shared_ptr<SymbolNode> symbol;
@@ -128,6 +138,8 @@ shared_ptr<SymbolNode> CompilerSymbolResolver::addSymbol(string line) {
 }
 
 void CompilerSymbolResolver::addSupportSymbols() {
+  auto context = contextRef.lock();
+  if (!context) return;
   auto& cpu = *context->getCpu();
   // IO REDIRECT FUNCTION
   if (context->getIoRedirectMark()) {
@@ -242,10 +254,14 @@ void CompilerSymbolResolver::addSupportSymbols() {
 }
 
 void CompilerSymbolResolver::clearSymbols() {
+  auto context = contextRef.lock();
+  if (!context) return;
   context->clear();
 }
 
 int CompilerSymbolResolver::saveSymbols() {
+  auto context = contextRef.lock();
+  if (!context) return 0;
   auto& cpu = *context->getCpu();
   unsigned int i, t = context->getSymbols().size();
   shared_ptr<SymbolNode> symbol;
@@ -382,6 +398,6 @@ int CompilerSymbolResolver::saveSymbols() {
 
 CompilerSymbolResolver::CompilerSymbolResolver(
     shared_ptr<CompilerContext> context)
-    : context(context) {}
+    : contextRef(context) {}
 
 CompilerSymbolResolver::~CompilerSymbolResolver() = default;

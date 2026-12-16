@@ -14,7 +14,7 @@ using namespace std;
 
 class CompilerCodeOptimizer {
  private:
-  shared_ptr<CompilerContext> context;
+  weak_ptr<CompilerContext> contextRef;
 
  public:
   void addByteOptimized(unsigned char byte);

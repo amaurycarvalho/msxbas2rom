@@ -16,7 +16,9 @@
 #include <vector>
 
 #ifndef _WIN32
+#include <signal.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 #include "debug_capture_paths.h"
@@ -66,6 +68,19 @@ bool directoryHasRunDirectory(const std::string& directory) {
 }
 
 #ifndef _WIN32
+volatile sig_atomic_t inheritedSignalMarkerWritten = 0;
+int inheritedSignalMarkerFd = -1;
+
+void recordInheritedSignal(int) {
+  if (!inheritedSignalMarkerWritten && inheritedSignalMarkerFd >= 0) {
+    char marker = 1;
+    ssize_t written =
+        write(inheritedSignalMarkerFd, &marker, sizeof(marker));
+    (void)written;
+    inheritedSignalMarkerWritten = 1;
+  }
+}
+
 const char kStubOpenMsx[] = R"SH(#!/bin/sh
 settings=""
 rom=""
@@ -201,6 +216,44 @@ TEST_SUITE("Debug asset and process file adapters") {
     ProcessResult cancelledResult = executor.run(cancelled, token);
     canceller.join();
     CHECK(cancelledResult.cancelled == true);
+  }
+
+  TEST_CASE("Pre-cancelled process does not invoke inherited SIGTERM handler") {
+    TestTempDir temp;
+    SystemProcessExecutor executor;
+    int markerPipe[2] = {-1, -1};
+    REQUIRE(pipe(markerPipe) == 0);
+
+    inheritedSignalMarkerWritten = 0;
+    inheritedSignalMarkerFd = markerPipe[1];
+    struct sigaction action;
+    action.sa_handler = recordInheritedSignal;
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = 0;
+    struct sigaction previousAction;
+    REQUIRE(sigaction(SIGTERM, &action, &previousAction) == 0);
+
+    std::shared_ptr<TestCancelToken> token =
+        std::make_shared<TestCancelToken>();
+    token->cancel();
+    ProcessRequest request;
+    request.argv = {"/bin/sh", "-c", "sleep 0.2; touch child-ran"};
+    request.workingDirectory = temp.path();
+    request.logPath = temp.file("pre-cancelled.log");
+    request.timeoutSeconds = 10;
+    ProcessResult result = executor.run(request, token);
+
+    (void)sigaction(SIGTERM, &previousAction, nullptr);
+    close(markerPipe[1]);
+    char marker = 0;
+    ssize_t markerRead = read(markerPipe[0], &marker, sizeof(marker));
+    close(markerPipe[0]);
+    inheritedSignalMarkerFd = -1;
+
+    CHECK(result.cancelled == true);
+    CHECK(markerRead == 0);
+    CHECK(inheritedSignalMarkerWritten == 0);
+    CHECK(testFileExists(temp.file("child-ran")) == false);
   }
 
   TEST_CASE("OpenMSX capture runner writes artifacts, escapes Tcl, and cleans run directory") {
