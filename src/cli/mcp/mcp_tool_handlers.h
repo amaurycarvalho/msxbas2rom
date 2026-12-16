@@ -18,6 +18,7 @@ class SnapshotStalenessChecker;
 class SourceResolver;
 class SourceSearchService;
 class SymbolOutputSink;
+class TinySpriteService;
 class WorkspaceFileSystem;
 class WorkspacePathResolver;
 class WorkspaceService;
@@ -40,6 +41,7 @@ struct McpToolDependencies {
   std::shared_ptr<DebugCaptureStore> debugCaptureStore;
   std::shared_ptr<MsxDebugCaptureService> debugCaptureService;
   std::shared_ptr<MsxMemoryReader> memoryReader;
+  std::shared_ptr<TinySpriteService> tinySpriteService;
 };
 
 class McpToolHandlers {

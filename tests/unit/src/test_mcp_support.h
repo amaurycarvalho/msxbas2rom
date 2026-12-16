@@ -27,6 +27,7 @@
 #include "snapshot_staleness_checker.h"
 #include "source_search_service.h"
 #include "test_support.h"
+#include "tiny_sprite_service.h"
 #include "workspace_path_resolver.h"
 #include "workspace_resource_content_source.h"
 #include "workspace_service.h"
@@ -95,6 +96,7 @@ struct McpTestFixture {
   std::shared_ptr<InMemoryWorkspaceFileSystem> fs;
   std::shared_ptr<WorkspacePathResolver> resolver;
   std::shared_ptr<WorkspaceService> workspaceService;
+  std::shared_ptr<TinySpriteService> tinySpriteService;
   std::shared_ptr<SourceSearchService> searchService;
   std::shared_ptr<CompilationSnapshotStore> snapshotStore;
   std::shared_ptr<SnapshotStalenessChecker> stalenessChecker;
@@ -118,6 +120,8 @@ struct McpTestFixture {
     WorkspaceError error;
     resolver->initialize("/ws", error);
     workspaceService = std::make_shared<WorkspaceService>(fs, resolver);
+    tinySpriteService =
+        std::make_shared<TinySpriteService>(fs, resolver);
     searchService = std::make_shared<SourceSearchService>(fs, resolver);
     snapshotStore = std::make_shared<CompilationSnapshotStore>();
     stalenessChecker =
@@ -140,6 +144,7 @@ struct McpTestFixture {
     deps.workspaceFileSystem = fs;
     deps.workspaceResolver = resolver;
     deps.workspaceService = workspaceService;
+    deps.tinySpriteService = tinySpriteService;
     deps.searchService = searchService;
     deps.snapshotStore = snapshotStore;
     deps.stalenessChecker = stalenessChecker;

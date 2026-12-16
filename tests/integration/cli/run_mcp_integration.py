@@ -186,7 +186,8 @@ def run():
             check("result" in tools, f"tools/list failed: {tools!r}")
             tool_names = {tool["name"] for tool in tools["result"]["tools"]}
             for expected in ("compile_program", "get_symbols", "get_line",
-                             "set_line", "search_source"):
+                             "set_line", "search_source", "get_tiny_sprite",
+                             "write_tiny_sprite", "edit_tiny_sprite"):
                 check(expected in tool_names,
                       f"tools/list missing {expected}: {sorted(tool_names)}")
 
@@ -319,6 +320,151 @@ def run():
                   and content[1].get("mimeType") == "image/png"
                   and bool(content[1].get("data")),
                   f"screenshot image content missing: {screenshot!r}")
+
+            sprite_rows = ["." * 16 for _ in range(16)]
+            sprite_rows[0] = "1.......2......."
+            sprite_args = {
+                "path": "hero.spr",
+                "type": "msx1",
+                "slots": [{"rows": sprite_rows}],
+            }
+            sprite_written = call_tool(process, "write_tiny_sprite",
+                                       sprite_args, 30)
+            sprite_structured = sprite_written["result"]["structuredContent"]
+            check(sprite_structured.get("ok") is True,
+                  f"write_tiny_sprite failed: {sprite_written!r}")
+            check(sprite_structured.get("slotCount") == 1 and
+                  sprite_structured.get("hardwarePatterns") == 2,
+                  f"unexpected sprite write result: {sprite_written!r}")
+            sprite_revision = sprite_structured.get("revision", "")
+            check(bool(sprite_revision), "write_tiny_sprite omitted revision")
+            check((workspace / "hero.spr").is_file(),
+                  "write_tiny_sprite did not write hero.spr")
+            check((workspace / "hero.spr").read_text(
+                      encoding="utf-8").startswith(
+                          "!type\nmsx1\n#Slot 0\n"),
+                  "write_tiny_sprite did not emit canonical text")
+
+            sprite_read = call_tool(process, "get_tiny_sprite",
+                                    {"path": "hero.spr"}, 31)
+            read_structured = sprite_read["result"]["structuredContent"]
+            check(read_structured.get("ok") is True,
+                  f"get_tiny_sprite failed: {sprite_read!r}")
+            check(read_structured.get("type") == "msx1" and
+                  read_structured.get("slotCount") == 1 and
+                  read_structured.get("hardwarePatterns") == 2 and
+                  read_structured.get("patternLimit") == 64,
+                  f"unexpected sprite read result: {sprite_read!r}")
+            check(read_structured["slots"][0]["rows"][0] ==
+                  "1.......2.......",
+                  f"unexpected sprite rows: {sprite_read!r}")
+            check(read_structured["slots"][0]["colors"] == ["1", "2"],
+                  f"unexpected sprite colors: {sprite_read!r}")
+
+            changed_rows = ["." * 16 for _ in range(16)]
+            changed_rows[0] = "3..............."
+            sprite_edited = call_tool(process, "edit_tiny_sprite", {
+                "path": "hero.spr",
+                "expectedRevision": sprite_revision,
+                "operation": {
+                    "kind": "setSlot",
+                    "index": 0,
+                    "rows": changed_rows,
+                },
+            }, 32)
+            edited_structured = sprite_edited["result"]["structuredContent"]
+            check(edited_structured.get("ok") is True,
+                  f"edit_tiny_sprite failed: {sprite_edited!r}")
+            edited_revision = edited_structured.get("revision", "")
+            check(edited_revision and edited_revision != sprite_revision,
+                  f"edit_tiny_sprite did not update revision: {sprite_edited!r}")
+            check((workspace / "hero.spr").read_text(
+                      encoding="utf-8").find("3...............") != -1,
+                  "edit_tiny_sprite did not persist rows")
+
+            existing = call_tool(process, "write_tiny_sprite", sprite_args,
+                                 33)
+            check(existing["result"]["structuredContent"].get("motivo") ==
+                  "file_exists",
+                  f"write_tiny_sprite did not require revision: {existing!r}")
+
+            stale_edit = call_tool(process, "edit_tiny_sprite", {
+                "path": "hero.spr",
+                "expectedRevision": sprite_revision,
+                "operation": {"kind": "deleteSlot", "index": 0},
+            }, 34)
+            check(stale_edit["result"]["structuredContent"].get("motivo") ==
+                  "revision_mismatch",
+                  f"edit_tiny_sprite did not reject stale revision: {stale_edit!r}")
+
+            overflow_slots = []
+            for _ in range(5):
+                overflow_rows = ["." * 16 for _ in range(16)]
+                overflow_rows[0] = "123456789ABCDEF."
+                overflow_slots.append({"rows": overflow_rows})
+            overflow = call_tool(process, "write_tiny_sprite", {
+                "path": "overflow.spr",
+                "type": "msx1",
+                "slots": overflow_slots,
+            }, 35)
+            check(overflow["result"]["structuredContent"].get("motivo") ==
+                  "pattern_overflow",
+                  f"write_tiny_sprite accepted overflow: {overflow!r}")
+            check(not (workspace / "overflow.spr").exists(),
+                  "overflow write created a file")
+
+            (workspace / "bad.spr").write_text(
+                "!type\nmsx1\n#Slot 0\n", encoding="utf-8")
+            bad_read = call_tool(process, "get_tiny_sprite",
+                                 {"path": "bad.spr"}, 36)
+            check(bad_read["result"]["structuredContent"].get("motivo") ==
+                  "invalid_tiny_sprite",
+                  f"get_tiny_sprite accepted malformed file: {bad_read!r}")
+
+            sprite_program = workspace / "sprite_program.bas"
+            sprite_program.write_text(
+                'FILE "hero.spr"\n'
+                "10 SCREEN 2,2,0\n"
+                "20 SPRITE LOAD 0\n"
+                "30 END\n",
+                encoding="utf-8",
+            )
+            sprite_compile = call_tool(process, "compile_program", {
+                "path": "sprite_program.bas",
+                "symbols": "none",
+            }, 37)
+            sprite_compiled_structured = \
+                sprite_compile["result"]["structuredContent"]
+            check(sprite_compiled_structured.get("ok") is True,
+                  f"compiling authored sprite failed: {sprite_compile!r}")
+            sprite_compilation_id = sprite_compiled_structured.get(
+                "compilationId", "")
+            check(bool(sprite_compilation_id),
+                  "sprite compile omitted compilationId")
+            check((workspace / "sprite_program.rom").is_file(),
+                  "sprite compile did not write a ROM")
+
+            sprite_debug = call_tool(process, "get_compilation_debug", {
+                "compilationId": sprite_compilation_id,
+                "pageSize": 1,
+            }, 38)
+            sprite_debug_structured = \
+                sprite_debug["result"]["structuredContent"]
+            check(sprite_debug_structured.get("ok") is True,
+                  f"get_compilation_debug failed: {sprite_debug!r}")
+            resource_entries = sprite_debug_structured.get("resources", [])
+            matching_resources = [
+                entry for entry in resource_entries
+                if entry.get("path") == "hero.spr"
+            ]
+            check(len(matching_resources) == 1,
+                  f"sprite resource missing from map: {sprite_debug!r}")
+            sprite_resource = matching_resources[0]
+            check(sprite_resource.get("index") == 0 and
+                  sprite_resource.get("packed") is True and
+                  sprite_resource.get("packedSize", 0) > 0 and
+                  sprite_resource.get("unpackedSize", 0) > 0,
+                  f"unexpected sprite resource entry: {sprite_resource!r}")
 
             check_no_network_sockets(process.pid)
             check(source.read_text(encoding="utf-8").startswith(

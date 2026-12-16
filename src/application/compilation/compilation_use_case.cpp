@@ -174,6 +174,27 @@ static void populateStatistics(CompilationResult& result,
   result.hasStatistics = true;
 }
 
+static void populateResourceEntries(CompilationResult& result,
+                                    shared_ptr<Compiler> compiler) {
+  result.resources.clear();
+  if (!compiler) return;
+  shared_ptr<ResourceManager> manager = compiler->getResourceManager();
+  if (!manager) return;
+  for (std::size_t i = 0; i < manager->resources.size(); i++) {
+    shared_ptr<ResourceReader> reader = manager->resources[i];
+    if (!reader) continue;
+    CompilationResourceEntry entry;
+    entry.index = static_cast<int>(i);
+    entry.path = i < manager->resourcePaths.size()
+                     ? manager->resourcePaths[i]
+                     : reader->getFilename();
+    entry.packed = reader->isPacked;
+    entry.packedSize = reader->packedSize;
+    entry.unpackedSize = reader->unpackedSize;
+    result.resources.push_back(entry);
+  }
+}
+
 static void populateArtifactMetadata(CompilationResult& result,
                                      shared_ptr<Compiler> compiler,
                                      shared_ptr<Rom> rom,
@@ -530,6 +551,7 @@ CompilationResult CompilationUseCase::execute(
   populateDiagnosticEntries(result);
   populateSymbols(result, compiler);
   populateStatistics(result, compiler, rom, opts->megaROM);
+  populateResourceEntries(result, compiler);
   populateArtifactMetadata(result, compiler, rom, opts);
   if (dependencyRecorder) result.dependencyRevisions = dependencyRecorder->revisions();
 

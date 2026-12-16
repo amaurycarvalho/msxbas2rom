@@ -23,6 +23,7 @@
 #include "recording_source_resolver.h"
 #include "snapshot_staleness_checker.h"
 #include "source_search_service.h"
+#include "tiny_sprite_service.h"
 #include "workspace_service.h"
 
 namespace {
@@ -75,6 +76,40 @@ json arraySchema(const json& itemSchema) {
   return schema;
 }
 
+json tinySpriteRowsSchema() {
+  json item = stringSchema(1);
+  item["maxLength"] = 16;
+  json schema = arraySchema(item);
+  schema["minItems"] = 16;
+  schema["maxItems"] = 16;
+  return schema;
+}
+
+json tinySpriteSlotToJson(const TinySpriteSlotReadResult& slot) {
+  json item = json::object();
+  item["index"] = slot.index;
+  json rows = json::array();
+  for (std::size_t i = 0; i < slot.rows.size(); i++) {
+    rows.push_back(slot.rows[i]);
+  }
+  item["rows"] = rows;
+  json colors = json::array();
+  for (std::size_t i = 0; i < slot.colors.size(); i++) {
+    colors.push_back(slot.colors[i]);
+  }
+  item["colors"] = colors;
+  item["hardwarePatterns"] = slot.hardwarePatterns;
+  return item;
+}
+
+json warningsToJson(const std::vector<std::string>& warnings) {
+  json list = json::array();
+  for (std::size_t i = 0; i < warnings.size(); i++) {
+    list.push_back(warnings[i]);
+  }
+  return list;
+}
+
 json toolInputSchema(const json& properties,
                      const std::vector<std::string>& required) {
   json schema = json::object();
@@ -102,6 +137,12 @@ json objectSchema(const json& properties,
   schema["required"] = requiredList;
   schema["additionalProperties"] = false;
   return schema;
+}
+
+json tinySpriteSlotSchema() {
+  json props = json::object();
+  props["rows"] = tinySpriteRowsSchema();
+  return objectSchema(props, {"rows"});
 }
 
 json numberSchema(double minimum, bool hasMinimum) {
@@ -239,6 +280,20 @@ json statisticsToJson(const CompilationStatistics& stats) {
   item["resourceMapSegment"] = stats.resourceMapSegment;
   item["resourceMapAddress"] = stats.resourceMapAddress;
   return item;
+}
+
+json resourcesToJson(const std::vector<CompilationResourceEntry>& resources) {
+  json list = json::array();
+  for (std::size_t i = 0; i < resources.size(); i++) {
+    json item = json::object();
+    item["index"] = resources[i].index;
+    item["path"] = resources[i].path;
+    item["packed"] = resources[i].packed;
+    item["packedSize"] = resources[i].packedSize;
+    item["unpackedSize"] = resources[i].unpackedSize;
+    list.push_back(item);
+  }
+  return list;
 }
 
 json searchMatchesToJson(const std::vector<SourceSearchMatch>& matches) {
@@ -589,9 +644,11 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
     tool.name = "get_compilation_debug";
     tool.title = "Get compilation debug information";
     tool.description =
-        "Read structured diagnostics and compilation statistics from a "
-        "compilationId snapshot, with severity filtering and cursor "
-        "pagination. Reports compilation_stale if a dependency changed.";
+        "Read structured diagnostics, compilation statistics, and the ordered "
+        "compiled resources map (index, path, packed, packedSize, "
+        "unpackedSize) from a compilationId snapshot, with diagnostic "
+        "severity filtering and cursor pagination. Reports compilation_stale "
+        "if a dependency changed.";
     tool.inputSchema = toolInputSchema(props, {"compilationId"});
     tool.readOnlyHint = true;
     tool.destructiveHint = false;
@@ -669,6 +726,8 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
                                      ? statisticsToJson(
                                            snapshot->result.statistics)
                                      : json::object();
+      structured["resources"] =
+          resourcesToJson(snapshot->result.resources);
       if (end < total) {
         std::vector<std::string> fields;
         fields.push_back("debug");
@@ -1279,6 +1338,260 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
       outcome.message = "Screenshot retrieved";
       outcome.structuredContent = structured;
       outcome.extraContent.push_back(image);
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json props = json::object();
+    props["path"] = stringSchema(1);
+    props["slot"] = integerSchema(0, 0, true, false);
+
+    McpToolDefinition tool;
+    tool.name = "get_tiny_sprite";
+    tool.title = "Read a TinySprite document";
+    tool.description =
+        "Read a workspace .spr TinySprite text file and return its msx1/msx2 "
+        "type, 0-based 16x16 color grids, colors used per slot, content "
+        "revision, hardware pattern count, and compiler 64-pattern limit. Use "
+        "slot to read one slot; overflow is reported in warnings without "
+        "modifying the file.";
+    tool.inputSchema = toolInputSchema(props, {"path"});
+    tool.readOnlyHint = true;
+    tool.destructiveHint = false;
+    tool.idempotentHint = true;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.tinySpriteService) {
+        return internalOutcome("TinySprite service is not configured");
+      }
+      bool hasSlot = args.contains("slot");
+      int slot = args.value("slot", 0);
+      TinySpriteReadResult result;
+      WorkspaceError error;
+      if (!deps.tinySpriteService->read(args.value("path", std::string()),
+                                        hasSlot, slot, result, error)) {
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["path"] = result.path;
+      structured["revision"] = result.revision;
+      structured["type"] = tinySpriteTypeName(result.type);
+      structured["slotCount"] = result.slotCount;
+      structured["hardwarePatterns"] = result.hardwarePatterns;
+      structured["emittedHardwarePatterns"] =
+          result.emittedHardwarePatterns;
+      structured["patternLimit"] = result.patternLimit;
+      json slots = json::array();
+      for (std::size_t i = 0; i < result.slots.size(); i++) {
+        slots.push_back(tinySpriteSlotToJson(result.slots[i]));
+      }
+      structured["slots"] = slots;
+      structured["warnings"] = warningsToJson(result.warnings);
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "TinySprite retrieved";
+      outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json props = json::object();
+    props["path"] = stringSchema(1);
+    props["type"] = enumSchema({"msx1", "msx2"});
+    props["expectedRevision"] = stringSchema(1);
+    json slotsSchema = arraySchema(tinySpriteSlotSchema());
+    slotsSchema["minItems"] = 1;
+    slotsSchema["maxItems"] = 64;
+    props["slots"] = slotsSchema;
+
+    McpToolDefinition tool;
+    tool.name = "write_tiny_sprite";
+    tool.title = "Create or replace a TinySprite document";
+    tool.description =
+        "Create or replace a workspace .spr TinySprite text file from a type "
+        "and 1-64 slots, each with 16 rows of 16 hex or '.' cells. Output is "
+        "canonical TinySprite text written atomically. Existing files require "
+        "a matching expectedRevision; missing revisions return file_exists. "
+        "Writes are refused if expansion exceeds the compiler 64-pattern "
+        "limit.";
+    tool.inputSchema = toolInputSchema(props, {"path", "type", "slots"});
+    tool.readOnlyHint = false;
+    tool.destructiveHint = true;
+    tool.idempotentHint = false;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.tinySpriteService) {
+        return internalOutcome("TinySprite service is not configured");
+      }
+      TinySpriteDocument document;
+      if (!parseTinySpriteTypeName(args.value("type", std::string()),
+                                   document.type)) {
+        return validationOutcome("invalid_arguments",
+                                 "type must be msx1 or msx2",
+                                 "Use msx1 or msx2.");
+      }
+      if (args.contains("slots") && args["slots"].is_array()) {
+        for (std::size_t i = 0; i < args["slots"].size(); i++) {
+          const json& item = args["slots"][i];
+          TinySpriteSlot slot;
+          if (item.contains("rows") && item["rows"].is_array()) {
+            for (std::size_t row = 0; row < item["rows"].size(); row++) {
+              slot.rows.push_back(item["rows"][row].get<std::string>());
+            }
+          }
+          document.slots.push_back(slot);
+        }
+      }
+      TinySpriteMutationResult result;
+      WorkspaceError error;
+      if (!deps.tinySpriteService->write(
+              args.value("path", std::string()), document,
+              args.value("expectedRevision", std::string()), result, error)) {
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["path"] = result.path;
+      structured["revision"] = result.revision;
+      structured["type"] = tinySpriteTypeName(result.type);
+      structured["slotCount"] = result.slotCount;
+      structured["hardwarePatterns"] = result.hardwarePatterns;
+      structured["emittedHardwarePatterns"] =
+          result.emittedHardwarePatterns;
+      structured["patternLimit"] = result.patternLimit;
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "TinySprite written";
+      outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json operationProps = json::object();
+    operationProps["kind"] = enumSchema(
+        {"setType", "setSlot", "insertSlot", "deleteSlot"});
+    operationProps["type"] = enumSchema({"msx1", "msx2"});
+    operationProps["index"] = integerSchema(0, 0, true, false);
+    operationProps["rows"] = tinySpriteRowsSchema();
+    json operationSchema = objectSchema(operationProps, {"kind"});
+
+    json props = json::object();
+    props["path"] = stringSchema(1);
+    props["expectedRevision"] = stringSchema(1);
+    props["operation"] = operationSchema;
+
+    McpToolDefinition tool;
+    tool.name = "edit_tiny_sprite";
+    tool.title = "Edit a TinySprite document";
+    tool.description =
+        "Semantically edit an existing workspace .spr TinySprite file with "
+        "setType, setSlot, insertSlot, or deleteSlot operations. Unchanged "
+        "slots and line endings are preserved, writes are atomic, deleting "
+        "the last slot is refused, and edits expanding beyond 64 hardware "
+        "patterns are refused. Pass expectedRevision to guard against "
+        "concurrent changes.";
+    tool.inputSchema = toolInputSchema(props, {"path", "operation"});
+    tool.readOnlyHint = false;
+    tool.destructiveHint = true;
+    tool.idempotentHint = false;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.tinySpriteService) {
+        return internalOutcome("TinySprite service is not configured");
+      }
+      if (!args.contains("operation") || !args["operation"].is_object()) {
+        return validationOutcome("invalid_arguments",
+                                 "operation must be an object",
+                                 "Provide an operation with kind.");
+      }
+      const json& operation = args["operation"];
+      std::string kind = operation.value("kind", std::string());
+      TinySpriteEditOperation edit;
+      if (kind == "setType") {
+        if (!operation.contains("type") || operation.contains("index") ||
+            operation.contains("rows")) {
+          return validationOutcome(
+              "invalid_arguments",
+              "setType requires type and does not accept index or rows",
+              "Provide operation.type as msx1 or msx2.");
+        }
+        edit.kind = TinySpriteEditKind::SetType;
+        edit.hasType = true;
+        if (!parseTinySpriteTypeName(operation.value("type", std::string()),
+                                     edit.type)) {
+          return validationOutcome("invalid_arguments",
+                                   "operation.type must be msx1 or msx2",
+                                   "Use msx1 or msx2.");
+        }
+      } else if (kind == "setSlot" || kind == "insertSlot") {
+        if (!operation.contains("index") || !operation.contains("rows") ||
+            operation.contains("type")) {
+          return validationOutcome(
+              "invalid_arguments",
+              kind + " requires index and rows and does not accept type",
+              "Provide operation.index and operation.rows.");
+        }
+        edit.kind = kind == "setSlot" ? TinySpriteEditKind::SetSlot
+                                      : TinySpriteEditKind::InsertSlot;
+        edit.hasIndex = true;
+        edit.index = operation.value("index", 0);
+        edit.hasSlot = true;
+        const json& rows = operation["rows"];
+        if (rows.is_array()) {
+          for (std::size_t i = 0; i < rows.size(); i++) {
+            edit.slot.rows.push_back(rows[i].get<std::string>());
+          }
+        }
+      } else if (kind == "deleteSlot") {
+        if (!operation.contains("index") || operation.contains("type") ||
+            operation.contains("rows")) {
+          return validationOutcome(
+              "invalid_arguments",
+              "deleteSlot requires index and does not accept type or rows",
+              "Provide operation.index.");
+        }
+        edit.kind = TinySpriteEditKind::DeleteSlot;
+        edit.hasIndex = true;
+        edit.index = operation.value("index", 0);
+      } else {
+        return validationOutcome("invalid_arguments",
+                                 "Unknown TinySprite edit operation",
+                                 "Use setType, setSlot, insertSlot, or deleteSlot.");
+      }
+      TinySpriteMutationResult result;
+      WorkspaceError error;
+      if (!deps.tinySpriteService->edit(
+              args.value("path", std::string()), edit,
+              args.value("expectedRevision", std::string()), result, error)) {
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["path"] = result.path;
+      structured["revision"] = result.revision;
+      structured["type"] = tinySpriteTypeName(result.type);
+      structured["slotCount"] = result.slotCount;
+      structured["hardwarePatterns"] = result.hardwarePatterns;
+      structured["emittedHardwarePatterns"] =
+          result.emittedHardwarePatterns;
+      structured["patternLimit"] = result.patternLimit;
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "TinySprite updated";
+      outcome.structuredContent = structured;
       return outcome;
     };
     registry.add(tool);

@@ -43,6 +43,7 @@
 #include "snapshot_staleness_checker.h"
 #include "source_search_service.h"
 #include "stdio_mcp_stream.h"
+#include "tiny_sprite_service.h"
 #include "workspace_path_resolver.h"
 #include "workspace_resource_content_source.h"
 #include "workspace_service.h"
@@ -97,6 +98,8 @@ int runCli(int argc, char* argv[]) {
 
     auto workspaceService =
         make_shared<WorkspaceService>(workspaceFs, workspaceResolver);
+    auto tinySpriteService =
+        make_shared<TinySpriteService>(workspaceFs, workspaceResolver);
     auto searchService =
         make_shared<SourceSearchService>(workspaceFs, workspaceResolver);
     auto snapshotStore = make_shared<CompilationSnapshotStore>();
@@ -145,6 +148,7 @@ int runCli(int argc, char* argv[]) {
     dependencies.workspaceResolver = workspaceResolver;
     dependencies.workspaceService = workspaceService;
     dependencies.searchService = searchService;
+    dependencies.tinySpriteService = tinySpriteService;
     dependencies.snapshotStore = snapshotStore;
     dependencies.stalenessChecker = stalenessChecker;
     dependencies.optionsMapper = optionsMapper;

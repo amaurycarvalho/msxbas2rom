@@ -63,11 +63,14 @@ nlohmann::json McpDispatcher::discoverResult() const {
   result["cacheScope"] = "private";
   result["instructions"] =
       "Compile with compile_program, inspect with get_symbols or "
-      "get_compilation_debug, edit workspace text lines, and search with "
-      "search_source. Capture runtime state with capture_msx_memory, inspect "
-      "memory with read_msx_memory, and fetch screenshots with "
-      "get_msx_screenshot. Use explicit compilationId and captureId handles "
-      "returned by those tools.";
+      "get_compilation_debug, edit workspace text lines, search with "
+      "search_source, and author TinySprite .spr files with get_tiny_sprite, "
+      "write_tiny_sprite, and edit_tiny_sprite. Use "
+      "get_compilation_debug.resources to discover compiled resource indices "
+      "for FILE and SPRITE LOAD. Capture runtime state with "
+      "capture_msx_memory, inspect memory with read_msx_memory, and fetch "
+      "screenshots with get_msx_screenshot. Use explicit compilationId and "
+      "captureId handles returned by those tools.";
   result["_meta"] = baseMeta();
   return result;
 }

@@ -32,6 +32,7 @@ ResourceManager::~ResourceManager() = default;
 
 void ResourceManager::clear() {
   resources.clear();
+  resourcePaths.clear();
   pages.clear();
 }
 
@@ -58,7 +59,10 @@ bool ResourceManager::addFile(string filename, string inputPath) {
   /// create the resource and add to the list
   auto resourceReader = resourceFactory.create(filename);
   if (resourceReader) {
+    std::string resourcePath =
+        contentSource ? contentSource->resourcePath(filename) : filename;
     resources.push_back(std::move(resourceReader));
+    resourcePaths.push_back(resourcePath);
     return true;
   }
   logger->error("Resource type not recognized: " + filename);
@@ -67,14 +71,17 @@ bool ResourceManager::addFile(string filename, string inputPath) {
 
 void ResourceManager::addText(string text) {
   resources.emplace_back(new ResourceStringReader(text, contentSource));
+  resourcePaths.push_back(std::string());
 }
 
 void ResourceManager::addDataResource(shared_ptr<Parser> parser) {
   resources.emplace_back(new ResourceDataReader(parser, contentSource));
+  resourcePaths.push_back(std::string());
 }
 
 void ResourceManager::addIDataResource(shared_ptr<Parser> parser) {
   resources.emplace_back(new ResourceIDataReader(parser, contentSource));
+  resourcePaths.push_back(std::string());
 }
 
 bool ResourceManager::buildMap(int baseSegment, int baseAddress) {

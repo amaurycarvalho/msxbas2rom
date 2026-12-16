@@ -27,6 +27,7 @@ using namespace std;
 class ResourceManager {
  public:
   vector<std::shared_ptr<ResourceReader>> resources;
+  vector<string> resourcePaths;
   vector<vector<unsigned char>> pages;
 
   shared_ptr<Logger> logger;
