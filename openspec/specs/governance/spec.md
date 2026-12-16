@@ -82,14 +82,6 @@ The system SHALL consult `openspec/changes/` for the project roadmap and current
 - **THEN** active changes in `openspec/changes/` SHALL be consulted for current sprint items
 - **AND** archived changes in `openspec/changes/archive/` SHALL be consulted for completed work
 
-### Requirement: Every change must be associated with a release
-Every change SHALL be associated with a target release version (e.g., `1.5.0`). The release MUST be captured during the explore or propose phase — if the user does not specify it, the agent SHALL ask.
-
-#### Scenario: Release is captured during planning
-- **WHEN** exploring or proposing a new change
-- **THEN** the agent SHALL confirm the target release version with the user
-- **AND** if the user does not provide it, the agent SHALL ask before proceeding
-
 ### Requirement: Release documentation is automated by release-please
 Release documentation SHALL be automated by release-please from Conventional Commits. The manual skills `release-version`, `release-push`, and `changelog` SHALL be removed and SHALL NOT be used for versioning or release creation. No agent SHALL manually edit `CHANGELOG.md` for release history.
 
