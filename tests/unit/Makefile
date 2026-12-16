@@ -3,7 +3,7 @@
 # by Amaury Carvalho (2025)                                                    #
 #------------------------------------------------------------------------------#
 
-.PHONY: all clean setup build build-init run sanitize coverage
+.PHONY: all clean setup build build-init run run-in-process sanitize coverage
 
 CC = gcc
 CXX = g++
@@ -64,6 +64,11 @@ all:
 run: build
 	@echo "🧭 Running unit tests..."
 	@$(SANITIZER_ENV) $(TEST_BIN)
+	@echo "✅ Unit testing finished"
+
+run-in-process: build
+	@echo "🧭 Running unit tests in-process..."
+	@$(SANITIZER_ENV) $(TEST_BIN) --in-process
 	@echo "✅ Unit testing finished"
 
 sanitize:
