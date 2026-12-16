@@ -124,9 +124,9 @@ bool flagOption(int argc, const char* const* argv, const char* longName,
                 const char* shortName) {
   std::string longPattern = std::string("dt-") + longName;
   std::string shortPattern = std::string("dt-") + shortName;
-  if (doctest::parseFlag(argc, argv, longPattern.c_str())) return true;
+  if (doctest::detail::parseFlag(argc, argv, longPattern.c_str())) return true;
   if (shortName && shortName[0] &&
-      doctest::parseFlag(argc, argv, shortPattern.c_str())) {
+      doctest::detail::parseFlag(argc, argv, shortPattern.c_str())) {
     return true;
   }
   return false;
@@ -137,14 +137,14 @@ bool boolOption(int argc, const char* const* argv, const char* longName,
   if (flagOption(argc, argv, longName, shortName)) return true;
   int value = 0;
   std::string longPattern = std::string("dt-") + longName + "=";
-  if (doctest::parseIntOption(argc, argv, longPattern.c_str(),
-                              doctest::option_bool, value)) {
+  if (doctest::detail::parseIntOption(argc, argv, longPattern.c_str(),
+                              doctest::detail::option_bool, value)) {
     return value != 0;
   }
   if (shortName && shortName[0]) {
     std::string shortPattern = std::string("dt-") + shortName + "=";
-    if (doctest::parseIntOption(argc, argv, shortPattern.c_str(),
-                                doctest::option_bool, value)) {
+    if (doctest::detail::parseIntOption(argc, argv, shortPattern.c_str(),
+                                doctest::detail::option_bool, value)) {
       return value != 0;
     }
   }
@@ -155,15 +155,15 @@ int intOption(int argc, const char* const* argv, const char* longName,
               const char* shortName, int defaultValue) {
   int value = defaultValue;
   std::string longPattern = std::string("dt-") + longName + "=";
-  if (doctest::parseIntOption(argc, argv, longPattern.c_str(),
-                              doctest::option_int, value)) {
+  if (doctest::detail::parseIntOption(argc, argv, longPattern.c_str(),
+                              doctest::detail::option_int, value)) {
     return value;
   }
   value = defaultValue;
   if (shortName && shortName[0]) {
     std::string shortPattern = std::string("dt-") + shortName + "=";
-    if (doctest::parseIntOption(argc, argv, shortPattern.c_str(),
-                                doctest::option_int, value)) {
+    if (doctest::detail::parseIntOption(argc, argv, shortPattern.c_str(),
+                                doctest::detail::option_int, value)) {
       return value;
     }
   }
@@ -175,13 +175,13 @@ std::string stringOption(int argc, const char* const* argv,
                          const char* defaultValue) {
   doctest::String value;
   std::string longPattern = std::string("dt-") + longName + "=";
-  if (doctest::parseOption(argc, argv, longPattern.c_str(), &value,
+  if (doctest::detail::parseOption(argc, argv, longPattern.c_str(), &value,
                            defaultValue)) {
     return value.c_str();
   }
   if (shortName && shortName[0]) {
     std::string shortPattern = std::string("dt-") + shortName + "=";
-    if (doctest::parseOption(argc, argv, shortPattern.c_str(), &value,
+    if (doctest::detail::parseOption(argc, argv, shortPattern.c_str(), &value,
                              defaultValue)) {
       return value.c_str();
     }
@@ -206,17 +206,17 @@ bool queryModeRequested(int argc, const char* const* argv) {
 bool anyOfFilters(const char* value,
                   const std::vector<doctest::String>& filters,
                   bool matchEmpty, bool caseSensitive) {
-  return doctest::matchesAny(value, filters, matchEmpty, caseSensitive);
+  return doctest::detail::matchesAny(value, filters, matchEmpty, caseSensitive);
 }
 
 void parseFilterList(int argc, const char* const* argv, const char* longName,
                      const char* shortName,
                      std::vector<doctest::String>& filters) {
   std::string longPattern = std::string("dt-") + longName + "=";
-  doctest::parseCommaSepArgs(argc, argv, longPattern.c_str(), filters);
+  doctest::detail::parseCommaSepArgs(argc, argv, longPattern.c_str(), filters);
   if (shortName && shortName[0]) {
     std::string shortPattern = std::string("dt-") + shortName + "=";
-    doctest::parseCommaSepArgs(argc, argv, shortPattern.c_str(), filters);
+    doctest::detail::parseCommaSepArgs(argc, argv, shortPattern.c_str(), filters);
   }
 }
 
