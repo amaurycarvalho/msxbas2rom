@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with a MAJOR.MINOR.PATCH scheme.
 
+## [1.7.3](https://github.com/amaurycarvalho/msxbas2rom/compare/v1.7.2...v1.7.3) (2026-12-17)
+
+
+### Fixed
+
+* **mcp:** resolve reported MCP server issues and add openMSX setup guidance ([#38](https://github.com/amaurycarvalho/msxbas2rom/issues/38)) ([563affe](https://github.com/amaurycarvalho/msxbas2rom/commit/563affe6fc4d0ba447c0b1df98f470db8116c9d1))
+
 ## [1.7.2](https://github.com/amaurycarvalho/msxbas2rom/compare/v1.7.1...v1.7.2) (2026-12-17)
 
 
