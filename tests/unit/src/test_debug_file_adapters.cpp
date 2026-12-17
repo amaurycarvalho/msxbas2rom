@@ -106,6 +106,16 @@ printf '\211PNG\r\n\032\n' > "$rom_dir/$base.screen.png"
 head -c 16 /dev/zero > "$rom_dir/$base.vram.bin"
 head -c 64 /dev/zero > "$rom_dir/$base.vdp-regs.bin"
 head -c 26 /dev/zero > "$rom_dir/$base.cpu-regs.bin"
+if [ "$base" = "timeout" ]; then
+cat > "$run_dir/metadata.txt" <<EOF
+trigger=program_start_timeout
+emulated_time=4.25
+machine=$machine
+program_start_status=not_started
+program_start_entry=16400
+program_counter=4660
+EOF
+else
 cat > "$run_dir/metadata.txt" <<EOF
 trigger=fallback
 emulated_time=2.5
@@ -118,6 +128,7 @@ screenshot=1
 screenshot_mode=scaled
 cpu_regs=1
 EOF
+fi
 echo "stub openmsx stdout"
 echo "stub openmsx stderr" >&2
 exit 0
@@ -147,6 +158,11 @@ TEST_SUITE("Debug asset and process file adapters") {
     CHECK(std::string(embedded_debug_assets::xtestHelper()) == xtest);
     CHECK(tclProcs.find("-encoding binary") == std::string::npos);
     CHECK(tclProcs.find("-translation binary") != std::string::npos);
+    CHECK(tclProcs.find("proc msx_debug_program_started") !=
+          std::string::npos);
+    CHECK(tclProcs.find("proc msx_debug_program_start_timeout") !=
+          std::string::npos);
+    CHECK(tclProcs.find("msxDebugProgramStartTimeout") != std::string::npos);
   }
 
   TEST_CASE("Launcher argument parser handles shell words without evaluating") {
@@ -297,6 +313,8 @@ TEST_SUITE("Debug asset and process file adapters") {
     CHECK(result.vramPhysicalSize == 16);
     CHECK(result.hasCpuRegisters == true);
     CHECK(result.cpuRegisters.size() == 26);
+    CHECK(result.programStartStatus == "unavailable");
+    CHECK(result.programStartAddress == -1);
     CHECK(testFileExists(temp.file("program.ram-c000-ffff.bin")));
     CHECK(testFileExists(temp.file("program.screen.png")));
     CHECK(testFileExists(temp.file("program.cpu-regs.bin")));
@@ -307,6 +325,10 @@ TEST_SUITE("Debug asset and process file adapters") {
     CHECK(configCopy.find("\\\"") != std::string::npos);
     CHECK(configCopy.find("\\[exec touch pwn\\]") != std::string::npos);
     CHECK(configCopy.find("debug set_bp 32768") != std::string::npos);
+    CHECK(configCopy.find(
+              "msxDebugProgramStartStatus \"MSX debug program start "
+              "status\" \"unavailable\"") != std::string::npos);
+    CHECK(configCopy.find("msxDebugProgramStartAddress") == std::string::npos);
     CHECK(directoryHasRunDirectory(temp.path()) == false);
 
     OpenMsxLauncherConfig missingConfig;
@@ -347,6 +369,84 @@ TEST_SUITE("Debug asset and process file adapters") {
     CHECK(sleeperRunner.execute(cancelRequest, token, cancelResult) == false);
     canceller.join();
     CHECK(cancelResult.cancelled == true);
+    CHECK(directoryHasRunDirectory(temp.path()) == false);
+  }
+
+  TEST_CASE("OpenMSX capture runner resolves program start from header or override") {
+    TestTempDir temp;
+    std::string stubPath = temp.file("stub-openmsx.sh");
+    writeText(stubPath, kStubOpenMsx);
+    REQUIRE(chmod(stubPath.c_str(), 0700) == 0);
+    std::string rom("AB", 2);
+    rom.push_back(static_cast<char>(0x10));
+    rom.push_back(static_cast<char>(0x40));
+    rom += "payload";
+    writeText(temp.file("cart.rom"), rom);
+
+    OpenMsxLauncherConfig config;
+    config.executable = stubPath;
+    OpenMsxCaptureRunner runner(config);
+
+    DebugCaptureExecutionRequest request;
+    request.romPath = temp.file("cart.rom");
+    request.romBaseName = debugRomBaseName(request.romPath);
+    DebugCaptureExecutionResult result;
+    REQUIRE(runner.execute(request, nullptr, result) == true);
+    CHECK(result.programStartStatus == "not_started");
+    CHECK(result.programStartAddress == 0x4010);
+    std::string headerConfig = readText(temp.file("config-copy.tcl"));
+    CHECK(headerConfig.find(
+              "msxDebugProgramStart \"MSX debug wait for program start\" "
+              "\"1\"") != std::string::npos);
+    CHECK(headerConfig.find(
+              "msxDebugProgramStartAddress \"MSX debug program start "
+              "address\" \"16400\"") != std::string::npos);
+    CHECK(headerConfig.find("debug set_bp 16400 1 [list "
+                            "msx_debug_program_started 16400]") !=
+          std::string::npos);
+
+    request.options.hasProgramStartAddress = true;
+    request.options.programStartAddress = 0x8074;
+    DebugCaptureExecutionResult overrideResult;
+    REQUIRE(runner.execute(request, nullptr, overrideResult) == true);
+    CHECK(overrideResult.programStartStatus == "not_started");
+    CHECK(overrideResult.programStartAddress == 0x8074);
+    std::string overrideConfig = readText(temp.file("config-copy.tcl"));
+    CHECK(overrideConfig.find(
+              "msxDebugProgramStartAddress \"MSX debug program start "
+              "address\" \"32884\"") != std::string::npos);
+    CHECK(overrideConfig.find("debug set_bp 32884 1 [list "
+                              "msx_debug_program_started 32884]") !=
+          std::string::npos);
+
+    request.options.waitForProgramStart = false;
+    DebugCaptureExecutionResult disabledResult;
+    REQUIRE(runner.execute(request, nullptr, disabledResult) == true);
+    CHECK(disabledResult.programStartStatus == "disabled");
+    std::string disabledConfig = readText(temp.file("config-copy.tcl"));
+    CHECK(disabledConfig.find(
+              "msxDebugProgramStart \"MSX debug wait for program start\"") ==
+          std::string::npos);
+    CHECK(disabledConfig.find("debug set_bp 32884 1 [list "
+                              "msx_debug_program_started 32884]") ==
+          std::string::npos);
+
+    writeText(temp.file("timeout.rom"), rom);
+    DebugCaptureExecutionRequest timeoutRequest;
+    timeoutRequest.romPath = temp.file("timeout.rom");
+    timeoutRequest.romBaseName = debugRomBaseName(timeoutRequest.romPath);
+    DebugCaptureExecutionResult timeoutResult;
+    CHECK(runner.execute(timeoutRequest, nullptr, timeoutResult) == false);
+    CHECK(timeoutResult.errorCode == "program_start_timeout");
+    CHECK(timeoutResult.trigger == "program_start_timeout");
+    CHECK(timeoutResult.emulatedTime == 4.25);
+    CHECK(timeoutResult.programCounter == 4660);
+    CHECK(timeoutResult.programStartAddress == 16400);
+    CHECK(timeoutResult.errorMessage.find("4.25s") != std::string::npos);
+    CHECK(timeoutResult.errorMessage.find("0x1234") != std::string::npos);
+    CHECK(timeoutResult.errorMessage.find("0x4010") != std::string::npos);
+    CHECK(timeoutResult.errorHint.find("programStartTimeoutSeconds") !=
+          std::string::npos);
     CHECK(directoryHasRunDirectory(temp.path()) == false);
   }
 #endif

@@ -27,7 +27,7 @@ proc msx_debug_bool {value default} {
   }
 }
 
-proc msx_debug_write_metadata_file {path trigger emulated_time machine ram_size vram_start vram_size vram_physical_size screenshot screenshot_mode screenshot_bytes cpu_regs_size} {
+proc msx_debug_write_metadata_file {path trigger emulated_time machine ram_size vram_start vram_size vram_physical_size screenshot screenshot_mode screenshot_bytes cpu_regs_size program_start_status program_start_entry program_start_time program_counter} {
   if {$path eq ""} {
     return
   }
@@ -46,7 +46,37 @@ proc msx_debug_write_metadata_file {path trigger emulated_time machine ram_size 
   puts $fh "screenshot_bytes=$screenshot_bytes"
   puts $fh "cpu_regs=[expr {$cpu_regs_size > 0 ? 1 : 0}]"
   puts $fh "cpu_regs_bytes=$cpu_regs_size"
+  puts $fh "program_start_status=$program_start_status"
+  if {$program_start_entry ne ""} {
+    puts $fh "program_start_entry=$program_start_entry"
+  }
+  if {$program_start_time ne ""} {
+    puts $fh "program_start_time=$program_start_time"
+  }
+  if {$program_counter ne ""} {
+    puts $fh "program_counter=$program_counter"
+  }
   close $fh
+}
+
+proc msx_debug_byte {name offset} {
+  if {[catch {debug read_block $name $offset 1} data]} {
+    return -1
+  }
+  if {[string length $data] != 1} {
+    return -1
+  }
+  binary scan $data cu value
+  return $value
+}
+
+proc msx_debug_current_pc {} {
+  set high [msx_debug_byte "CPU regs" 22]
+  set low [msx_debug_byte "CPU regs" 23]
+  if {$high < 0 || $low < 0} {
+    return ""
+  }
+  return [expr {($high << 8) | $low}]
 }
 
 proc msx_debug_capture {trigger} {
@@ -195,8 +225,21 @@ proc msx_debug_capture {trigger} {
   if {$screenshot_enabled && [file exists $screen_file]} {
     set screenshot_bytes [file size $screen_file]
   }
+  set program_start_status [msx_debug_user_setting msxDebugProgramStartStatus "unavailable"]
+  set program_start_entry ""
+  set program_start_time ""
+  if {[info exists ::msxDebugProgramStart] && $::msxDebugProgramStart eq "1"} {
+    set program_start_entry [msx_debug_user_setting msxDebugProgramStartAddress ""]
+    if {[info exists ::msxDebugProgramStartSeen] && $::msxDebugProgramStartSeen} {
+      set program_start_status "started"
+      set program_start_time $::msxDebugProgramStartTime
+    } else {
+      set program_start_status "not_started"
+    }
+  }
+  set program_counter [msx_debug_current_pc]
   set metadata_file [msx_debug_user_setting msxDebugMetadataFile ""]
-  msx_debug_write_metadata_file $metadata_file $trigger $emulated_time $machine_name $ram_size $vram_start $vram_size $vram_physical_size [expr {$screenshot_enabled ? 1 : 0}] $msxDebugScreenshotMode $screenshot_bytes $cpu_regs_size
+  msx_debug_write_metadata_file $metadata_file $trigger $emulated_time $machine_name $ram_size $vram_start $vram_size $vram_physical_size [expr {$screenshot_enabled ? 1 : 0}] $msxDebugScreenshotMode $screenshot_bytes $cpu_regs_size $program_start_status $program_start_entry $program_start_time $program_counter
 
   set meta_file [file join $output_dir "${base_name}.capture.txt"]
   set wants_meta 0
@@ -206,7 +249,7 @@ proc msx_debug_capture {trigger} {
     }
   }
   if {$wants_meta} {
-    msx_debug_write_metadata_file $meta_file $trigger $emulated_time $machine_name $ram_size $vram_start $vram_size $vram_physical_size [expr {$screenshot_enabled ? 1 : 0}] $msxDebugScreenshotMode $screenshot_bytes $cpu_regs_size
+    msx_debug_write_metadata_file $meta_file $trigger $emulated_time $machine_name $ram_size $vram_start $vram_size $vram_physical_size [expr {$screenshot_enabled ? 1 : 0}] $msxDebugScreenshotMode $screenshot_bytes $cpu_regs_size $program_start_status $program_start_entry $program_start_time $program_counter
   }
 
   puts "Capture completed."
@@ -220,7 +263,9 @@ proc msx_debug_capture {trigger} {
     msxDebugRomPath msxDebugDelay msxDebugScreenshotMode msxDebugScreenshot
     msxDebugVram msxDebugVramStart msxDebugVramLength msxDebugInput
     msxDebugXtstHelper msxDebugMachine msxDebugBreakpoints
-    msxDebugCpuRegs msxDebugMetadataFile
+    msxDebugCpuRegs msxDebugMetadataFile msxDebugProgramStart
+    msxDebugProgramStartAddress msxDebugProgramStartTimeout
+    msxDebugProgramStartStatus
   } {
     catch {user_setting destroy $setting}
   }
@@ -230,6 +275,51 @@ proc msx_debug_capture {trigger} {
 
 proc msx_debug_bp_fired {label addr} {
   msx_debug_capture "breakpoint:$label@$addr"
+}
+
+proc msx_debug_program_started {addr} {
+  global msxDebugProgramStartSeen msxDebugProgramStartTime msxDebugDelay msxDebugCaptureDone
+
+  if {[info exists msxDebugCaptureDone] && $msxDebugCaptureDone} {
+    return
+  }
+  if {[info exists msxDebugProgramStartSeen] && $msxDebugProgramStartSeen} {
+    return
+  }
+  set msxDebugProgramStartSeen 1
+  set msxDebugProgramStartTime [machine_info time]
+  if {![info exists msxDebugDelay] || $msxDebugDelay eq ""} {
+    set msxDebugDelay 5
+  }
+  puts "Program start breakpoint reached at 0x[format %04X $addr] at emulated time $msxDebugProgramStartTime s; waiting $msxDebugDelay emulated seconds before fallback capture..."
+  after time $msxDebugDelay [list msx_debug_fallback]
+}
+
+proc msx_debug_program_start_timeout {} {
+  global msxDebugCaptureDone msxDebugMachine msxDebugScreenshotMode
+  global msxDebugMetadataFile msxDebugProgramStartSeen
+
+  if {[info exists msxDebugCaptureDone] && $msxDebugCaptureDone} {
+    return
+  }
+  if {[info exists msxDebugProgramStartSeen] && $msxDebugProgramStartSeen} {
+    return
+  }
+  set msxDebugCaptureDone 1
+  msx_debug_release_all
+  set emulated_time [machine_info time]
+  set machine_name [msx_debug_user_setting msxDebugMachine ""]
+  set program_start_entry [msx_debug_user_setting msxDebugProgramStartAddress ""]
+  set program_counter [msx_debug_current_pc]
+  set screenshot_mode [msx_debug_user_setting msxDebugScreenshotMode "scaled"]
+  set metadata_file [msx_debug_user_setting msxDebugMetadataFile ""]
+  msx_debug_write_metadata_file $metadata_file "program_start_timeout" $emulated_time $machine_name 0 0 0 0 0 $screenshot_mode 0 0 "not_started" $program_start_entry "" $program_counter
+  if {$program_start_entry ne ""} {
+    puts stderr "ERROR: program start breakpoint at 0x[format %04X $program_start_entry] was not reached before timeout at emulated time $emulated_time s (PC=$program_counter)"
+  } else {
+    puts stderr "ERROR: program start breakpoint was not reached before timeout at emulated time $emulated_time s (PC=$program_counter)"
+  }
+  exit 0
 }
 
 # Keyboard matrix positions for keys that do not map to a printable character.
@@ -394,6 +484,18 @@ proc msx_debug_start {} {
   }
 
   msx_debug_schedule_input
+
+  if {[info exists msxDebugProgramStart] && $msxDebugProgramStart eq "1"} {
+    set start_timeout [msx_debug_user_setting msxDebugProgramStartTimeout 30]
+    if {![string is double -strict $start_timeout] || $start_timeout <= 0} {
+      puts stderr "ERROR: invalid msxDebugProgramStartTimeout: $start_timeout"
+      exit 2
+    }
+    set program_start_entry [msx_debug_user_setting msxDebugProgramStartAddress ""]
+    puts "Waiting up to $start_timeout emulated seconds for program start at 0x[format %04X $program_start_entry]..."
+    after time $start_timeout [list msx_debug_program_start_timeout]
+    return
+  }
 
   puts "Waiting up to $msxDebugDelay emulated seconds for a breakpoint or fallback capture..."
   set regression_capture 0

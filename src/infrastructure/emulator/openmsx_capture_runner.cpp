@@ -116,6 +116,19 @@ bool regularFileExists(const std::string& path) {
 #endif
 }
 
+bool readCartridgeInitAddress(const std::string& path, int& address) {
+  std::ifstream file(path.c_str(), std::ios::binary);
+  if (!file) return false;
+  unsigned char header[4];
+  if (!file.read(reinterpret_cast<char*>(header), sizeof(header))) return false;
+  if (header[0] != 'A' || header[1] != 'B') return false;
+  int initAddress = static_cast<int>(header[2]) |
+                    (static_cast<int>(header[3]) << 8);
+  if (initAddress < 0x4000 || initAddress > 0x7FFF) return false;
+  address = initAddress;
+  return true;
+}
+
 bool makeDirectory(const std::string& path) {
 #ifdef _WIN32
   return CreateDirectoryA(path.c_str(), NULL) != 0;
@@ -275,6 +288,14 @@ bool parseMetadataFile(const std::string& path,
       result.screenshotMode = value;
     } else if (key == "cpu_regs") {
       result.hasCpuRegisters = value == "1" || lowerString(value) == "true";
+    } else if (key == "program_start_status") {
+      result.programStartStatus = value;
+    } else if (key == "program_start_entry") {
+      parseIntValue(value, result.programStartAddress);
+    } else if (key == "program_start_time") {
+      parseDoubleValue(value, result.programStartTime);
+    } else if (key == "program_counter") {
+      parseIntValue(value, result.programCounter);
     }
   }
   if (!hasTrigger) {
@@ -287,7 +308,10 @@ bool parseMetadataFile(const std::string& path,
 std::string buildConfigScript(const std::string& runDirectory,
                               const std::string& settingsPath,
                               const DebugCaptureExecutionRequest& request,
-                              bool hasInput, bool joystick) {
+                              bool hasInput, bool joystick,
+                              bool programStartActive,
+                              int programStartAddress,
+                              const std::string& programStartStatus) {
   std::string procsPath = workspace_path::join(
       runDirectory, "msx-memory-capture-procs.tcl");
   std::string inputPath = workspace_path::join(runDirectory, "input.txt");
@@ -346,6 +370,24 @@ std::string buildConfigScript(const std::string& runDirectory,
   if (!request.options.throttle.empty()) {
     script << "set throttle " << request.options.throttle << "\n";
   }
+  if (!programStartStatus.empty()) {
+    script << "user_setting create string msxDebugProgramStartStatus "
+              "\"MSX debug program start status\" "
+           << tclQuote(programStartStatus) << "\n";
+  }
+  if (programStartActive) {
+    script << "user_setting create string msxDebugProgramStart "
+              "\"MSX debug wait for program start\" "
+           << tclQuote("1") << "\n";
+    script << "user_setting create string msxDebugProgramStartAddress "
+              "\"MSX debug program start address\" "
+           << tclQuote(std::to_string(programStartAddress)) << "\n";
+    script << "user_setting create string msxDebugProgramStartTimeout "
+              "\"MSX debug program start timeout\" "
+           << tclQuote(formatNumber(
+                  request.options.programStartTimeoutSeconds))
+           << "\n";
+  }
   if (!request.options.breakpoints.empty()) {
     script << "user_setting create string msxDebugBreakpoints "
               "\"MSX debug breakpoints\" "
@@ -360,9 +402,13 @@ std::string buildConfigScript(const std::string& runDirectory,
       }
       script << "debug set_bp " << breakpoint.address << " " << condition
              << " [list msx_debug_bp_fired "
-             << tclQuote(breakpoint.label) << " " << breakpoint.address
-             << "]\n";
+           << tclQuote(breakpoint.label) << " " << breakpoint.address
+           << "]\n";
     }
+  }
+  if (programStartActive) {
+    script << "debug set_bp " << programStartAddress << " 1 [list "
+           << "msx_debug_program_started " << programStartAddress << "]\n";
   }
   (void)settingsPath;
   return script.str();
@@ -410,6 +456,32 @@ bool OpenMsxCaptureRunner::execute(
     result.errorHint = "Fix MSX_DEBUG_SETTINGS or unset it to generate settings.";
     return false;
   }
+
+  bool programStartActive = false;
+  int programStartAddress = -1;
+  std::string programStartStatus;
+  if (!request.options.waitForProgramStart) {
+    programStartStatus = "disabled";
+    if (request.options.hasProgramStartAddress) {
+      programStartAddress = request.options.programStartAddress;
+    }
+  } else {
+    if (request.options.hasProgramStartAddress) {
+      programStartAddress = request.options.programStartAddress;
+    } else if (!readCartridgeInitAddress(request.romPath, programStartAddress)) {
+      programStartAddress = -1;
+    }
+    if (programStartAddress >= 0) {
+      programStartActive = true;
+      programStartStatus = "not_started";
+    } else {
+      programStartStatus = "unavailable";
+    }
+  }
+  result.programStartStatus = programStartStatus;
+  result.programStartAddress = programStartAddress;
+  result.programStartTime = -1.0;
+  result.programCounter = -1;
 
   std::string romDirectory = workspace_path::parent(request.romPath);
   std::string runDirectory;
@@ -481,7 +553,8 @@ bool OpenMsxCaptureRunner::execute(
   std::string configPath = workspace_path::join(runDirectory, "config.tcl");
   if (!writeFile(configPath,
                  buildConfigScript(runDirectory, settingsPath, request,
-                                   hasInput, joystick),
+                                   hasInput, joystick, programStartActive,
+                                   programStartAddress, programStartStatus),
                  fileError)) {
     result.errorCode = "emulator_failed";
     result.errorMessage = fileError;
@@ -560,6 +633,28 @@ bool OpenMsxCaptureRunner::execute(
     result.errorCode = "emulator_failed";
     result.errorMessage = metadataError;
     result.errorHint = "Check emulator diagnostics and capture scripts.";
+    return false;
+  }
+
+  if (result.trigger == "program_start_timeout") {
+    char pcBuffer[16];
+    char entryBuffer[16];
+    std::snprintf(pcBuffer, sizeof(pcBuffer), "0x%04X",
+                  result.programCounter >= 0 ? result.programCounter : 0);
+    std::snprintf(entryBuffer, sizeof(entryBuffer), "0x%04X",
+                  result.programStartAddress >= 0
+                      ? result.programStartAddress
+                      : 0);
+    result.success = false;
+    result.errorCode = "program_start_timeout";
+    result.errorMessage =
+        "Program did not reach entry address " + std::string(entryBuffer) +
+        " before the emulated program start timeout: emulatedTime=" +
+        formatNumber(result.emulatedTime) + "s, pc=" +
+        std::string(pcBuffer);
+    result.errorHint =
+        "Increase programStartTimeoutSeconds, verify programStartAddress, or "
+        "set waitForProgramStart=false to use power-on timing.";
     return false;
   }
 

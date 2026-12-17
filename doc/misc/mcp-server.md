@@ -359,13 +359,23 @@ MSX memory debug tools:
   artifacts beside the ROM: `<base>.ram-c000-ffff.bin` (16 KiB, CPU addresses
   `0xC000..0xFFFF`), optional `<base>.screen.png`, VRAM/VDP register data,
   optional CPU registers, and optional `<base>.capture.txt`. It supports
-  emulated-time fallback capture (default 5 seconds), declarative pre-boot
-  breakpoints (`pcInSlot` conditions only), timed keyboard/joystick input
-  events, acceleration/throttle precedence, and an explicit `captureId`
-  retained for one hour (maximum eight handles). Raw Tcl conditions/scripts
-  and custom kernel rebuild flows are not exposed. Generated capture Tcl is
-  compatible with openMSX builds using Tcl 8 or Tcl 9 (including Flatpak
-  22.0).
+  emulated-time fallback capture (default 5 seconds), program-start
+  synchronization, declarative pre-boot breakpoints (`pcInSlot` conditions
+  only), timed keyboard/joystick input events, acceleration/throttle
+  precedence, and an explicit `captureId` retained for one hour (maximum eight
+  handles). Program-start waiting defaults to `waitForProgramStart: true` and
+  uses the cartridge ROM `AB` header INIT address or an explicit
+  `programStartAddress`; `delaySeconds` is then counted after program start and
+  `programStartTimeoutSeconds` (default 30 emulated seconds) bounds the wait.
+  When no entry is known, the power-on delay is used and
+  `programStart.status` reports `unavailable`; setting
+  `waitForProgramStart: false` forces `disabled`. If program start is not
+  reached in time, the capture returns a recoverable
+  `program_start_timeout` error with emulated time, current PC, entry address,
+  and guidance instead of a successful boot-screen snapshot. Raw Tcl
+  conditions/scripts and custom kernel rebuild flows are not exposed.
+  Generated capture Tcl is compatible with openMSX builds using Tcl 8 or Tcl 9
+  (including Flatpak 22.0).
 - `read_msx_memory` reads bounded slices of `ram`, `vram`, `vdpRegs`, or
   `cpuRegs` from a `captureId` and returns hex/ASCII data plus named Z80
   registers. Default slice length is 256 bytes (maximum 4096).

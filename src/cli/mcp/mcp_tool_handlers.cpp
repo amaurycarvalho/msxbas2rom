@@ -1321,6 +1321,9 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
     props["throttle"] = enumSchema({"on", "off"});
     props["includeCpuRegisters"] = booleanSchema();
     props["timeoutSeconds"] = integerSchema(1, 3600, true, true);
+    props["waitForProgramStart"] = booleanSchema();
+    props["programStartAddress"] = integerSchema(0, 65535, true, true);
+    props["programStartTimeoutSeconds"] = numberSchema(0.0, true);
 
     McpToolDefinition tool;
     tool.name = "capture_msx_memory";
@@ -1328,7 +1331,8 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
     tool.description =
         "Run a workspace ROM in openMSX and capture RAM 0xC000-0xFFFF, "
         "optional VRAM/VDP registers, optional CPU registers, and an optional "
-        "screenshot beside the ROM. Supports emulated-time fallback, "
+        "screenshot beside the ROM. Supports emulated-time fallback, program "
+        "start synchronization from the ROM header or programStartAddress, "
         "declarative pre-boot pcInSlot breakpoints, timed keyboard/joystick "
         "input, and acceleration/throttle precedence. Returns a captureId.";
     tool.inputSchema = toolInputSchema(props, {"path"});
@@ -1412,6 +1416,18 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
       if (args.contains("timeoutSeconds")) {
         options.timeoutSeconds = args.value("timeoutSeconds", 120);
       }
+      if (args.contains("waitForProgramStart")) {
+        options.waitForProgramStart =
+            args.value("waitForProgramStart", true);
+      }
+      if (args.contains("programStartAddress")) {
+        options.hasProgramStartAddress = true;
+        options.programStartAddress = args.value("programStartAddress", 0);
+      }
+      if (args.contains("programStartTimeoutSeconds")) {
+        options.programStartTimeoutSeconds =
+            args.value("programStartTimeoutSeconds", 30.0);
+      }
 
       DebugCaptureSnapshot snapshot;
       DebugCaptureError error;
@@ -1436,6 +1452,17 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
       structured["ramSize"] = snapshot.metadata.ramSize;
       structured["screenshot"] = snapshot.metadata.screenshot;
       structured["screenshotMode"] = snapshot.metadata.screenshotMode;
+      json programStart = json::object();
+      programStart["status"] = snapshot.metadata.programStartStatus.empty()
+                                   ? std::string("unavailable")
+                                   : snapshot.metadata.programStartStatus;
+      if (snapshot.metadata.programStartAddress >= 0) {
+        programStart["entryAddress"] = snapshot.metadata.programStartAddress;
+      }
+      if (snapshot.metadata.programStartTime >= 0.0) {
+        programStart["emulatedTime"] = snapshot.metadata.programStartTime;
+      }
+      structured["programStart"] = programStart;
       json vram = json::object();
       vram["start"] = snapshot.metadata.vramStart;
       vram["length"] = snapshot.metadata.vramLength;

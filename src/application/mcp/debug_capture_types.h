@@ -56,6 +56,10 @@ struct DebugCaptureOptions {
   std::string throttle;
   bool includeCpuRegisters;
   int timeoutSeconds;
+  bool waitForProgramStart;
+  bool hasProgramStartAddress;
+  int programStartAddress;
+  double programStartTimeoutSeconds;
 
   DebugCaptureOptions()
       : machine("Sharp_HB-8000_1.2"),
@@ -64,7 +68,11 @@ struct DebugCaptureOptions {
         screenshotMode("scaled"),
         accelerate(false),
         includeCpuRegisters(false),
-        timeoutSeconds(120) {}
+        timeoutSeconds(120),
+        waitForProgramStart(true),
+        hasProgramStartAddress(false),
+        programStartAddress(0),
+        programStartTimeoutSeconds(30.0) {}
 };
 
 struct DebugCaptureError {
@@ -110,6 +118,9 @@ struct DebugCaptureMetadata {
   std::string screenshotMode;
   bool hasCpuRegisters;
   std::vector<DebugRegisterValue> registers;
+  std::string programStartStatus;
+  int programStartAddress;
+  double programStartTime;
 
   DebugCaptureMetadata()
       : emulatedTime(0.0),
@@ -118,7 +129,9 @@ struct DebugCaptureMetadata {
         vramLength(0),
         vramPhysicalSize(0),
         screenshot(false),
-        hasCpuRegisters(false) {}
+        hasCpuRegisters(false),
+        programStartAddress(-1),
+        programStartTime(-1.0) {}
 };
 
 struct DebugCaptureExecutionRequest {
@@ -150,6 +163,10 @@ struct DebugCaptureExecutionResult {
   std::string errorCode;
   std::string errorMessage;
   std::string errorHint;
+  std::string programStartStatus;
+  int programStartAddress;
+  double programStartTime;
+  int programCounter;
 
   DebugCaptureExecutionResult()
       : success(false),
@@ -162,7 +179,10 @@ struct DebugCaptureExecutionResult {
         vramLength(0),
         vramPhysicalSize(0),
         screenshot(false),
-        hasCpuRegisters(false) {}
+        hasCpuRegisters(false),
+        programStartAddress(-1),
+        programStartTime(-1.0),
+        programCounter(-1) {}
 };
 
 class DebugCaptureRunner {
