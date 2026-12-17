@@ -133,9 +133,17 @@ TEST_SUITE("MCP protocol") {
     }
     CHECK(supported);
 
+    meta = validMcpMeta();
+    meta["io.modelcontextprotocol/protocolVersion"] = "2025-11-25";
+    params = json::object();
+    params["_meta"] = meta;
+    response = fixture.request("server/discover", params, 2);
+    REQUIRE(hasErrorCode(response, -32022));
+    CHECK(response["error"]["data"]["requested"] == "2025-11-25");
+
     json initParams = json::object();
     initParams["_meta"] = validMcpMeta();
-    response = fixture.request("initialize", initParams, 2);
+    response = fixture.request("initialize", initParams, 3);
     REQUIRE(hasErrorCode(response, -32601));
     CHECK(std::string(response["error"]["message"].get<std::string>())
               .find("2026-07-28") != std::string::npos);
@@ -148,16 +156,16 @@ TEST_SUITE("MCP protocol") {
     legacyClient["version"] = "1";
     legacyParams["clientInfo"] = legacyClient;
     response = fixture.dispatchLine(
-        makeMcpRequest("initialize", legacyParams, 3, false).dump());
+        makeMcpRequest("initialize", legacyParams, 4, false).dump());
     REQUIRE(hasErrorCode(response, -32601));
     CHECK(std::string(response["error"]["message"].get<std::string>())
               .find("2026-07-28") != std::string::npos);
   }
 
-  TEST_CASE("Legacy initialize negotiates versions and rejects unsupported ones") {
+  TEST_CASE("Legacy initialize negotiates versions and falls back") {
     const char* versions[] = {"2024-11-05", "2025-03-26", "2025-06-18",
-                              "2026-07-28"};
-    for (std::size_t i = 0; i < 4; i++) {
+                              "2025-11-25", "2026-07-28"};
+    for (std::size_t i = 0; i < 5; i++) {
       McpTestFixture fixture;
       json params = json::object();
       params["protocolVersion"] = versions[i];
@@ -175,32 +183,20 @@ TEST_SUITE("MCP protocol") {
       CHECK(result.contains("resultType") == false);
     }
 
-    McpTestFixture rejected;
+    McpTestFixture fallback;
     json badParams = json::object();
     badParams["protocolVersion"] = "1999-01-01";
-    json response = rejected.dispatchLine(
+    json response = fallback.dispatchLine(
         makeMcpRequest("initialize", badParams, 1, false).dump());
-    REQUIRE(hasErrorCode(response, -32022));
-    CHECK(response["error"]["data"]["requested"] == "1999-01-01");
-    bool hasModern = false;
-    bool hasLegacy = false;
-    for (std::size_t i = 0;
-         i < response["error"]["data"]["supported"].size(); i++) {
-      if (response["error"]["data"]["supported"][i] == "2026-07-28") {
-        hasModern = true;
-      }
-      if (response["error"]["data"]["supported"][i] == "2025-06-18") {
-        hasLegacy = true;
-      }
-    }
-    CHECK(hasModern);
-    CHECK(hasLegacy);
+    REQUIRE(response.contains("result"));
+    CHECK(response["result"].value("protocolVersion", "") == "2025-11-25");
+    CHECK(response["result"]["capabilities"]["tools"].is_object());
 
-    json retryParams = json::object();
-    retryParams["protocolVersion"] = "2025-06-18";
-    json retry = rejected.dispatchLine(
-        makeMcpRequest("initialize", retryParams, 2, false).dump());
-    CHECK(retry.contains("result"));
+    json listParams = json::object();
+    json list = fallback.dispatchLine(
+        makeMcpRequest("tools/list", listParams, 2, false).dump());
+    REQUIRE(list.contains("result"));
+    CHECK(list["result"]["tools"].is_array());
   }
 
   TEST_CASE("Legacy initialize translates tools and notifications stay silent") {
@@ -208,7 +204,7 @@ TEST_SUITE("MCP protocol") {
     fixture.addText("hello.bas", "10 PRINT 1\n20 END\n");
 
     json initParams = json::object();
-    initParams["protocolVersion"] = "2025-06-18";
+    initParams["protocolVersion"] = "2025-11-25";
     initParams["capabilities"] = json::object();
     json init = fixture.dispatchLine(
         makeMcpRequest("initialize", initParams, 1, false).dump());

@@ -58,11 +58,12 @@ per-request metadata: clients must send
 `server/discover` and `tools/list` to verify the connection. For compatibility
 with legacy stdio clients such as opencode, a connection that starts with the
 legacy `initialize` handshake is also supported. Initialization accepts
-protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18`, and `2026-07-28`;
-legacy requests after the handshake omit per-request `_meta`, and legacy
-responses omit the modern-only `resultType`, `ttlMs`, and `cacheScope` fields.
-After a connection has used modern per-request metadata, `initialize` is
-rejected with `-32601`.
+protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`, and
+`2026-07-28`, echoing the requested version; any other legacy `initialize`
+version negotiates to `2025-11-25` with a valid result. Legacy requests after
+the handshake omit per-request `_meta`, and legacy responses omit the
+modern-only `resultType`, `ttlMs`, and `cacheScope` fields. After a connection
+has used modern per-request metadata, `initialize` is rejected with `-32601`.
 
 ## Having a coding agent configure and activate the server
 
@@ -207,13 +208,13 @@ msxbas2rom --mcp --workspace <project-root> --mcp-config <config.json>
   title, description, strict input schema (`additionalProperties: false`), and
   annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
   `openWorldHint`).
-- Unsupported protocol versions return JSON-RPC `-32022` with
-  `data.supported` and `data.requested`. A first-request `initialize` handshake
-  with a supported version is accepted for legacy clients; on a connection that
-  has already used modern metadata, `initialize` and unknown methods return
-  `-32601`, with `initialize` diagnostics naming `2026-07-28`. Invalid tool
-  arguments return a structured recoverable validation error without
-  `isError`.
+- Modern requests with unsupported protocol versions return JSON-RPC `-32022`
+  with `data.supported` and `data.requested`. A first-request legacy
+  `initialize` handshake echoes a supported version and negotiates any
+  unrecognized version to `2025-11-25`; on a connection that has already used
+  modern metadata, `initialize` and unknown methods return `-32601`, with
+  `initialize` diagnostics naming `2026-07-28`. Invalid tool arguments return
+  a structured recoverable validation error without `isError`.
 - Recoverable domain errors and agent-correctable validation errors use
   `structuredContent` with `ok: false`, `motivo`, `detalhe`, and `dica`;
   `isError` is not set for them and is reserved for untreated internal
@@ -440,8 +441,9 @@ make -C tests/integration mcp-live-smoke
   `flatpakApp` plus `executable`/`args` conflict; errors are reported on
   `stderr` with a non-zero exit before the server starts.
 - **Protocol error `-32022`**: use protocol revision `2026-07-28` for modern
-  `_meta` requests, or a supported legacy `initialize` version (`2024-11-05`,
-  `2025-03-26`, `2025-06-18`, or `2026-07-28`).
+  `_meta` requests. Legacy `initialize` accepts `2024-11-05`, `2025-03-26`,
+  `2025-06-18`, `2025-11-25`, and `2026-07-28`, and negotiates unrecognized
+  versions to `2025-11-25`.
 - **`invalid_arguments`**: check the tool's strict `inputSchema`; unknown or
   deprecated fields are rejected without executing the operation.
 - **`compilation_stale`**: recompile the program after source or dependency
