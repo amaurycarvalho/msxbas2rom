@@ -51,11 +51,18 @@ Generic stdio configuration example:
 }
 ```
 
-The server implements MCP protocol revision `2026-07-28`; it uses no legacy
-`initialize` handshake and relies on stateless per-request metadata. Clients
-must send `_meta.io.modelcontextprotocol/protocolVersion` and
-`_meta.io.modelcontextprotocol/clientCapabilities` with every request. Use
-`server/discover` and `tools/list` to verify the connection.
+The server implements modern MCP protocol revision `2026-07-28` with stateless
+per-request metadata: clients must send
+`_meta.io.modelcontextprotocol/protocolVersion` and
+`_meta.io.modelcontextprotocol/clientCapabilities` with every request, and use
+`server/discover` and `tools/list` to verify the connection. For compatibility
+with legacy stdio clients such as opencode, a connection that starts with the
+legacy `initialize` handshake is also supported. Initialization accepts
+protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18`, and `2026-07-28`;
+legacy requests after the handshake omit per-request `_meta`, and legacy
+responses omit the modern-only `resultType`, `ttlMs`, and `cacheScope` fields.
+After a connection has used modern per-request metadata, `initialize` is
+rejected with `-32601`.
 
 ## Having a coding agent configure and activate the server
 
@@ -191,18 +198,22 @@ msxbas2rom --mcp --workspace <project-root> --mcp-config <config.json>
 
 ## Protocol, results, and errors
 
-- Every result carries `resultType: "complete"` and
+- In modern protocol mode, every result carries `resultType: "complete"` and
   `_meta.io.modelcontextprotocol/serverInfo`; `server/discover` and
-  `tools/list` include `ttlMs` and `cacheScope`.
+  `tools/list` include `ttlMs` and `cacheScope`. Legacy-mode responses omit
+  `resultType`, `ttlMs`, and `cacheScope` while preserving content, structured
+  content, and error envelopes.
 - `tools/list` returns all 28 tools in deterministic alphabetical order with
   title, description, strict input schema (`additionalProperties: false`), and
   annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
   `openWorldHint`).
 - Unsupported protocol versions return JSON-RPC `-32022` with
-  `data.supported` and `data.requested`; legacy `initialize` (with or without
-  `_meta`) and unknown methods return `-32601`, with `initialize` diagnostics
-  naming `2026-07-28`. Invalid tool arguments return a structured recoverable
-  validation error without `isError`.
+  `data.supported` and `data.requested`. A first-request `initialize` handshake
+  with a supported version is accepted for legacy clients; on a connection that
+  has already used modern metadata, `initialize` and unknown methods return
+  `-32601`, with `initialize` diagnostics naming `2026-07-28`. Invalid tool
+  arguments return a structured recoverable validation error without
+  `isError`.
 - Recoverable domain errors and agent-correctable validation errors use
   `structuredContent` with `ok: false`, `motivo`, `detalhe`, and `dica`;
   `isError` is not set for them and is reserved for untreated internal
@@ -273,8 +284,10 @@ Text editing and search:
   `expectedRevision`.
 - `search_source` — bounded deterministic regex search over workspace text,
   recursively for directory paths while skipping generated and binary files.
-  An explicit generated or binary file path returns a recoverable
-  `generated_file` or `binary_file` error instead of an empty success.
+  An existing directory with no searchable text files returns `ok: true` with an
+  empty `matches` list and `scannedFiles: 0`. An explicit generated or binary
+  file path returns a recoverable `generated_file` or `binary_file` error
+  instead of an empty success.
   Patterns are limited to 256 bytes; backreferences, lookarounds, named groups,
   and nested or ambiguous quantifiers are rejected. Results are capped at 500
   matches per page (default 100) with bounded scanned lines/bytes.
@@ -426,7 +439,9 @@ make -C tests/integration mcp-live-smoke
   readable file with `version: 1`, valid types, no unknown fields, and no
   `flatpakApp` plus `executable`/`args` conflict; errors are reported on
   `stderr` with a non-zero exit before the server starts.
-- **Protocol error `-32022`**: use protocol revision `2026-07-28`.
+- **Protocol error `-32022`**: use protocol revision `2026-07-28` for modern
+  `_meta` requests, or a supported legacy `initialize` version (`2024-11-05`,
+  `2025-03-26`, `2025-06-18`, or `2026-07-28`).
 - **`invalid_arguments`**: check the tool's strict `inputSchema`; unknown or
   deprecated fields are rejected without executing the operation.
 - **`compilation_stale`**: recompile the program after source or dependency

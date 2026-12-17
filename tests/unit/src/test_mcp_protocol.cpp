@@ -115,7 +115,7 @@ TEST_SUITE("MCP protocol") {
     CHECK(hasErrorCode(response, -32602));
   }
 
-  TEST_CASE("Unsupported version and legacy initialize receive diagnostics") {
+  TEST_CASE("Unsupported version and modern initialize rejection") {
     McpTestFixture fixture;
     json meta = validMcpMeta();
     meta["io.modelcontextprotocol/protocolVersion"] = "2024-11-05";
@@ -152,6 +152,146 @@ TEST_SUITE("MCP protocol") {
     REQUIRE(hasErrorCode(response, -32601));
     CHECK(std::string(response["error"]["message"].get<std::string>())
               .find("2026-07-28") != std::string::npos);
+  }
+
+  TEST_CASE("Legacy initialize negotiates versions and rejects unsupported ones") {
+    const char* versions[] = {"2024-11-05", "2025-03-26", "2025-06-18",
+                              "2026-07-28"};
+    for (std::size_t i = 0; i < 4; i++) {
+      McpTestFixture fixture;
+      json params = json::object();
+      params["protocolVersion"] = versions[i];
+      params["capabilities"] = json::object();
+      json response = fixture.dispatchLine(
+          makeMcpRequest("initialize", params, 1, false).dump());
+      REQUIRE(response.contains("result"));
+      const json& result = response["result"];
+      CHECK(result.value("protocolVersion", "") == versions[i]);
+      REQUIRE(result.contains("capabilities"));
+      CHECK(result["capabilities"]["tools"].is_object());
+      CHECK(result["serverInfo"].value("name", "") == "msxbas2rom");
+      CHECK(result["serverInfo"].value("version", "") == "test");
+      CHECK(result.contains("instructions"));
+      CHECK(result.contains("resultType") == false);
+    }
+
+    McpTestFixture rejected;
+    json badParams = json::object();
+    badParams["protocolVersion"] = "1999-01-01";
+    json response = rejected.dispatchLine(
+        makeMcpRequest("initialize", badParams, 1, false).dump());
+    REQUIRE(hasErrorCode(response, -32022));
+    CHECK(response["error"]["data"]["requested"] == "1999-01-01");
+    bool hasModern = false;
+    bool hasLegacy = false;
+    for (std::size_t i = 0;
+         i < response["error"]["data"]["supported"].size(); i++) {
+      if (response["error"]["data"]["supported"][i] == "2026-07-28") {
+        hasModern = true;
+      }
+      if (response["error"]["data"]["supported"][i] == "2025-06-18") {
+        hasLegacy = true;
+      }
+    }
+    CHECK(hasModern);
+    CHECK(hasLegacy);
+
+    json retryParams = json::object();
+    retryParams["protocolVersion"] = "2025-06-18";
+    json retry = rejected.dispatchLine(
+        makeMcpRequest("initialize", retryParams, 2, false).dump());
+    CHECK(retry.contains("result"));
+  }
+
+  TEST_CASE("Legacy initialize translates tools and notifications stay silent") {
+    McpTestFixture fixture;
+    fixture.addText("hello.bas", "10 PRINT 1\n20 END\n");
+
+    json initParams = json::object();
+    initParams["protocolVersion"] = "2025-06-18";
+    initParams["capabilities"] = json::object();
+    json init = fixture.dispatchLine(
+        makeMcpRequest("initialize", initParams, 1, false).dump());
+    REQUIRE(init.contains("result"));
+
+    json notification = json::object();
+    notification["jsonrpc"] = "2.0";
+    notification["method"] = "notifications/initialized";
+    bool hasResponse = true;
+    fixture.dispatchLine(notification.dump(), &hasResponse);
+    CHECK(hasResponse == false);
+
+    json listRequest = json::object();
+    listRequest["jsonrpc"] = "2.0";
+    listRequest["id"] = 2;
+    listRequest["method"] = "tools/list";
+    json list = fixture.dispatchLine(listRequest.dump());
+    REQUIRE(list.contains("result"));
+    const json& listResult = list["result"];
+    REQUIRE(listResult["tools"].is_array());
+    CHECK(listResult["tools"].size() == 28);
+    CHECK(listResult.contains("resultType") == false);
+    CHECK(listResult.contains("ttlMs") == false);
+    CHECK(listResult.contains("cacheScope") == false);
+
+    json callParams = json::object();
+    callParams["name"] = "get_lines";
+    json args = json::object();
+    args["path"] = "hello.bas";
+    callParams["arguments"] = args;
+    json call = fixture.dispatchLine(
+        makeMcpRequest("tools/call", callParams, 3, false).dump());
+    REQUIRE(call.contains("result"));
+    const json& callResult = call["result"];
+    CHECK(callResult.value("isError", false) == false);
+    CHECK(callResult["structuredContent"].value("ok", false) == true);
+    CHECK(callResult["structuredContent"].contains("lines"));
+    CHECK(callResult.contains("content"));
+    CHECK(callResult.contains("resultType") == false);
+    CHECK(callResult.contains("ttlMs") == false);
+    CHECK(callResult.contains("cacheScope") == false);
+
+    json missingParams = json::object();
+    missingParams["name"] = "get_lines";
+    json missingArgs = json::object();
+    missingArgs["path"] = "missing.bas";
+    missingParams["arguments"] = missingArgs;
+    json missing = fixture.dispatchLine(
+        makeMcpRequest("tools/call", missingParams, 4, false).dump());
+    REQUIRE(missing.contains("result"));
+    CHECK(missing["result"].value("isError", false) == false);
+    CHECK(missing["result"]["structuredContent"].value("ok", true) == false);
+    CHECK(missing["result"]["structuredContent"].value("motivo", "") ==
+          "file_not_found");
+  }
+
+  TEST_CASE("Legacy state is isolated from modern connections") {
+    McpTestFixture modern;
+    json discover = modern.request("server/discover", json::object(), 1);
+    REQUIRE(discover.contains("result"));
+
+    json initParams = json::object();
+    initParams["protocolVersion"] = "2025-06-18";
+    json rejected = modern.dispatchLine(
+        makeMcpRequest("initialize", initParams, 2, false).dump());
+    REQUIRE(hasErrorCode(rejected, -32601));
+    CHECK(std::string(rejected["error"]["message"].get<std::string>())
+              .find("2026-07-28") != std::string::npos);
+    json later = modern.request("server/discover", json::object(), 3);
+    CHECK(later.contains("result"));
+
+    McpTestFixture legacy;
+    json legacyInit = json::object();
+    legacyInit["protocolVersion"] = "2025-06-18";
+    json accepted = legacy.dispatchLine(
+        makeMcpRequest("initialize", legacyInit, 1, false).dump());
+    REQUIRE(accepted.contains("result"));
+
+    McpTestFixture fresh;
+    json listParams = json::object();
+    json noMeta = fresh.dispatchLine(
+        makeMcpRequest("tools/list", listParams, 2, false).dump());
+    REQUIRE(hasErrorCode(noMeta, -32602));
   }
 
   TEST_CASE("Malformed requests and unknown methods keep channel alive") {
