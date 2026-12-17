@@ -3,7 +3,7 @@
 # by Amaury Carvalho (2022-2026)                                               #
 #------------------------------------------------------------------------------#
 
-.PHONY: all clean build debug release lint lint-all test lint-full test-clean test-unit test-sanitize test-integration test-coverage test-kernel test-emulator test-architecture mutation-clean mutation-build mutation-run mutation-check quality-gate debian rpm clean_debug before_debug out_debug after_debug clean_release before_release out_release after_release
+.PHONY: all clean build debug release lint lint-all test lint-full test-clean test-unit test-sanitize test-tsan test-integration test-coverage test-kernel test-emulator test-architecture mutation-clean mutation-build mutation-run mutation-check quality-gate debian rpm clean_debug before_debug out_debug after_debug clean_release before_release out_release after_release
 
 # ----------------------------
 # Variables
@@ -42,6 +42,7 @@ else
  ifeq ($(UNAME_S),Linux)
    OSFLAG += -D LINUX -pthread
    LDFLAGS += -pthread
+   LDFLAGS_PLUS += -Wl,--whole-archive -lpthread -Wl,--no-whole-archive
  endif
  ifeq ($(UNAME_S),Darwin)
    OSFLAG += -D MacOS -pthread
@@ -240,6 +241,11 @@ test-sanitize:
 	@echo "🔍 Running unit testing with ASan/UBSan..."
 	@$(MAKE) -C tests/unit SANITIZE=1 run
 	@echo "✅ Sanitized unit testing passed!"
+
+test-tsan:
+	@echo "🔍 Running unit testing with TSan..."
+	@$(MAKE) -C tests/unit SANITIZE=tsan run
+	@echo "✅ Thread sanitized unit testing passed!"
 
 test-coverage:
 	@echo "🔍 Running code coverage..."
