@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with a MAJOR.MINOR.PATCH scheme.
 
+## [1.7.1](https://github.com/amaurycarvalho/msxbas2rom/compare/v1.7.0...v1.7.1) (2026-12-17)
+
+
+### Fixed
+
+* **fs:** include sys/stat.h on Windows for MinGW ([#34](https://github.com/amaurycarvalho/msxbas2rom/issues/34)) ([458541b](https://github.com/amaurycarvalho/msxbas2rom/commit/458541b36754671de13dc6241bbb64307c133751))
+
 ## [1.7.0](https://github.com/amaurycarvalho/msxbas2rom/compare/v1.6.1...v1.7.0) (2026-12-17)
 
 
