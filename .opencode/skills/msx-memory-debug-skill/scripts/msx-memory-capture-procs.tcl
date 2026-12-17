@@ -92,7 +92,7 @@ proc msx_debug_capture {trigger} {
   }
 
   set fh [open $ram_file wb]
-  fconfigure $fh -translation binary -encoding binary
+  fconfigure $fh -translation binary
   puts -nonewline $fh $data
   close $fh
 
@@ -140,7 +140,7 @@ proc msx_debug_capture {trigger} {
 
     set vram_file [file join $output_dir "${base_name}.vram.bin"]
     set vf [open $vram_file wb]
-    fconfigure $vf -translation binary -encoding binary
+    fconfigure $vf -translation binary
     puts -nonewline $vf $vram
     close $vf
 
@@ -149,7 +149,7 @@ proc msx_debug_capture {trigger} {
     set regs_file [file join $output_dir "${base_name}.vdp-regs.bin"]
     if {![catch {debug read_block "VDP regs" 0 64} regs]} {
       set rf [open $regs_file wb]
-      fconfigure $rf -translation binary -encoding binary
+      fconfigure $rf -translation binary
       puts -nonewline $rf $regs
       close $rf
     }
@@ -182,7 +182,7 @@ proc msx_debug_capture {trigger} {
     }
     set cpu_file [file join $output_dir "${base_name}.cpu-regs.bin"]
     set cf [open $cpu_file wb]
-    fconfigure $cf -translation binary -encoding binary
+    fconfigure $cf -translation binary
     puts -nonewline $cf $cpu_data
     close $cf
     set cpu_regs_size 26

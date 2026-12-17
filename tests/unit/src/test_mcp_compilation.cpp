@@ -393,6 +393,13 @@ TEST_SUITE("MCP compilation options mapper") {
     CHECK(result.error.code == "invalid_output_path");
 
     input = CompilationOptionsInput();
+    input.path = "src/main.bas";
+    input.hasOutputPath = true;
+    input.outputPath = "missing";
+    CHECK(fixture.mapper.map(input, result) == false);
+    CHECK(result.error.code == "invalid_output_path");
+
+    input = CompilationOptionsInput();
     input.path = "../outside.bas";
     CHECK(fixture.mapper.map(input, result) == false);
     CHECK(result.error.code == "path_outside_workspace");

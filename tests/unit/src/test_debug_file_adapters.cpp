@@ -145,6 +145,8 @@ TEST_SUITE("Debug asset and process file adapters") {
     CHECK(std::string(embedded_debug_assets::tclMain()) == tclMain);
     CHECK(std::string(embedded_debug_assets::tclProcs()) == tclProcs);
     CHECK(std::string(embedded_debug_assets::xtestHelper()) == xtest);
+    CHECK(tclProcs.find("-encoding binary") == std::string::npos);
+    CHECK(tclProcs.find("-translation binary") != std::string::npos);
   }
 
   TEST_CASE("Launcher argument parser handles shell words without evaluating") {
@@ -313,6 +315,10 @@ TEST_SUITE("Debug asset and process file adapters") {
     DebugCaptureExecutionResult missingResult;
     CHECK(missingRunner.execute(request, nullptr, missingResult) == false);
     CHECK(missingResult.errorCode == "emulator_not_found");
+    CHECK(missingResult.errorHint.find("get_compiler_reference") !=
+          std::string::npos);
+    CHECK(missingResult.errorHint.find("openmsxSetup") !=
+          std::string::npos);
     CHECK(directoryHasRunDirectory(temp.path()) == false);
 
     OpenMsxLauncherConfig sleeperConfig;

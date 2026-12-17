@@ -116,8 +116,15 @@ bool CompilationOptionsMapper::map(
                                result.error)) {
       return false;
     }
-    if (fs->exists(canonicalOutputPath) &&
-        !fs->isDirectory(canonicalOutputPath)) {
+    if (!fs->exists(canonicalOutputPath)) {
+      result.error = WorkspaceError(
+          "invalid_output_path",
+          "outputPath directory does not exist inside the workspace: " +
+              input.outputPath,
+          "Create the directory first or omit outputPath to write beside the source.");
+      return false;
+    }
+    if (!fs->isDirectory(canonicalOutputPath)) {
       result.error = WorkspaceError(
           "invalid_output_path",
           "outputPath must be a directory inside the workspace: " +

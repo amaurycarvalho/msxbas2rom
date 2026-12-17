@@ -91,7 +91,10 @@ Suggested agent checklist:
 ### Configuring openMSX with a JSON file for `--mcp-config`
 
 An agent can also configure the openMSX launcher through a JSON file passed to
-`--mcp-config`. Give it instructions similar to the following:
+`--mcp-config`. The running MCP server exposes the same guidance offline via
+`get_compiler_reference` with `section: "openmsxSetup"`; `server/discover`
+instructions and the `emulator_not_found` capture error hint point agents to
+that section. Give an agent instructions similar to the following:
 
 ```text
 Configure openMSX for the msxbas2rom embedded MCP server using a JSON file and
@@ -171,7 +174,11 @@ msxbas2rom --mcp --workspace <project-root> --mcp-config <config.json>
 
 - No arguments returns the `overview` section, available sections, and counts.
 - `section` selects `overview`, `msxBasic`, `statements`, `functions`,
-  `specialCommands`, `dataTypes`, `limitations`, or `formats`.
+  `specialCommands`, `dataTypes`, `limitations`, `formats`, or `openmsxSetup`.
+- `openmsxSetup` returns embedded agent guidance for detecting openMSX,
+  creating and validating a `--mcp-config` JSON file, launching the server,
+  verifying the connection, and environment-variable precedence; it notes
+  that configuration changes require restarting the server.
 - `name` performs a case-insensitive lookup by statement/function/`CMD` name
   or alias (`?`, `_`, `SPACE$`/`SPC`, `USR0`-`USR9`, and `CMD MTF` style names).
 - Command and function entries include purpose, syntax, parameters, aliases,
@@ -192,11 +199,14 @@ msxbas2rom --mcp --workspace <project-root> --mcp-config <config.json>
   annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
   `openWorldHint`).
 - Unsupported protocol versions return JSON-RPC `-32022` with
-  `data.supported` and `data.requested`; legacy `initialize` and unknown
-  methods return `-32601`. Invalid tool arguments return a structured
-  validation error with `isError: true`.
-- Recoverable domain errors use `structuredContent` with `ok: false`, `motivo`,
-  `detalhe`, and `dica`; `isError` is not set for recoverable domain failures.
+  `data.supported` and `data.requested`; legacy `initialize` (with or without
+  `_meta`) and unknown methods return `-32601`, with `initialize` diagnostics
+  naming `2026-07-28`. Invalid tool arguments return a structured recoverable
+  validation error without `isError`.
+- Recoverable domain errors and agent-correctable validation errors use
+  `structuredContent` with `ok: false`, `motivo`, `detalhe`, and `dica`;
+  `isError` is not set for them and is reserved for untreated internal
+  failures.
 - Requests can be cancelled with `notifications/cancelled`; stdout remains
   valid JSON-RPC only and diagnostics stay on stderr.
 
@@ -205,7 +215,8 @@ msxbas2rom --mcp --workspace <project-root> --mcp-config <config.json>
 - Tool paths are workspace-relative. Relative paths resolve against the
   referencing file directory first and then the workspace root, are
   canonicalized (including symlinks and `..`), and must stay within the
-  workspace. Escaping paths are rejected.
+  workspace. Escaping paths and paths containing control characters such as
+  NUL bytes are rejected with a recoverable `invalid_path` error.
 - Compilation references (`INCLUDE`, `FILE`, `BLOAD`, and companion resources)
   follow the same workspace policy. Compilation output paths are also confined
   to the workspace.
@@ -225,8 +236,10 @@ msxbas2rom --mcp --workspace <project-root> --mcp-config <config.json>
   `compileMode` (`plain`, `ascii8`, `ascii16`, `ascii16x`, `konami4`,
   `konamiSCC`), `auto`, `inputPath`, `outputPath`, `pinGameGraphics`,
   `forceOverflowModules`, `symbols` (`none`, `noi`, `omds`, `symbol`, `cdb`,
-  `elf`), `lineNumbers`, `debug`, and `quiet`. Deprecated options such as
-  `pcode`, `turbo`, and `noStripRemLines` are rejected.
+  `elf`), `lineNumbers`, `debug`, and `quiet`. `outputPath` must be an
+  existing directory inside the workspace; missing or non-directory paths
+  return `invalid_output_path`. Deprecated options such as `pcode`, `turbo`,
+  and `noStripRemLines` are rejected.
 - Successful compilation returns a `compilationId`, artifact metadata,
   statistics, diagnostics, and symbol metadata. Failed compilation also returns
   a `compilationId` with `ok: false` and recoverable diagnostics.
@@ -258,7 +271,10 @@ Text editing and search:
 - `get_line`, `get_lines` — read physical lines with revision and pagination.
 - `set_line`, `insert_line`, `delete_line` — atomic line edits with optional
   `expectedRevision`.
-- `search_source` — bounded deterministic regex search over workspace text.
+- `search_source` — bounded deterministic regex search over workspace text,
+  recursively for directory paths while skipping generated and binary files.
+  An explicit generated or binary file path returns a recoverable
+  `generated_file` or `binary_file` error instead of an empty success.
   Patterns are limited to 256 bytes; backreferences, lookarounds, named groups,
   and nested or ambiguous quantifiers are rejected. Results are capped at 500
   matches per page (default 100) with bounded scanned lines/bytes.
@@ -270,9 +286,10 @@ TinySprite authoring:
   hardware pattern count, and 64-pattern limit. Pass `slot` for one slot;
   overflow is reported in `warnings` without modifying the file.
 - `write_tiny_sprite` — create/replace a `.spr` from declared type and 1-64
-  slots using canonical text; existing files require `expectedRevision`;
-  invalid grids, wrong/escaping paths, and documents over 64 patterns are
-  refused.
+  slots using canonical text; replacing an existing file requires the current
+  `expectedRevision` (documented in the tool description and schema; missing
+  revisions return `file_exists`); invalid grids, wrong/escaping paths, and
+  documents over 64 patterns are refused.
 - `edit_tiny_sprite` — semantic `setType`, `setSlot`, `insertSlot`, or
   `deleteSlot` edits preserving untouched slots and line endings; deleting the
   last slot, stale revisions, and overflow are refused.
@@ -310,8 +327,10 @@ MSX Tile Forge (MTF) authoring:
   validated against sibling count and compiler block limits before atomic
   writes.
 - MTF paths must be workspace-relative and use canonical mixed-case suffixes
-  `.SC4Pal`, `.SC4Tiles`, `.SC4Super`, and `.SC4Map`; existing files require a
-  matching `expectedRevision`. All four files share directory and basename.
+  `.SC4Pal`, `.SC4Tiles`, `.SC4Super`, and `.SC4Map`; replacing an existing
+  file with any `write_mtf_*` tool requires the current `expectedRevision`
+  (documented in each tool description and schema; missing revisions return
+  `file_exists`). All four files share directory and basename.
   `.SC4Super` is a compilation dependency loaded by the map reader, not a
   separate `FILE` resource.
 - Incorporate MTF resources by writing the four components, adding `FILE`
@@ -330,7 +349,9 @@ MSX memory debug tools:
   breakpoints (`pcInSlot` conditions only), timed keyboard/joystick input
   events, acceleration/throttle precedence, and an explicit `captureId`
   retained for one hour (maximum eight handles). Raw Tcl conditions/scripts
-  and custom kernel rebuild flows are not exposed.
+  and custom kernel rebuild flows are not exposed. Generated capture Tcl is
+  compatible with openMSX builds using Tcl 8 or Tcl 9 (including Flatpak
+  22.0).
 - `read_msx_memory` reads bounded slices of `ram`, `vram`, `vdpRegs`, or
   `cpuRegs` from a `captureId` and returns hex/ASCII data plus named Z80
   registers. Default slice length is 256 bytes (maximum 4096).

@@ -267,7 +267,7 @@ TEST_SUITE("MCP TinySprite tools") {
     invalidSchema.erase("type");
     json schemaResponse =
         fixture.callTool("write_tiny_sprite", invalidSchema, 14);
-    CHECK(schemaResponse["result"].value("isError", false) == true);
+    CHECK(schemaResponse["result"].value("isError", false) == false);
     CHECK(schemaResponse["result"]["structuredContent"].value("motivo", "") ==
           "invalid_arguments");
   }
@@ -370,7 +370,7 @@ TEST_SUITE("MCP TinySprite tools") {
     invalidOperation["operation"] = op;
     json invalidOpResponse =
         fixture.callTool("edit_tiny_sprite", invalidOperation, 26);
-    CHECK(invalidOpResponse["result"].value("isError", false) == true);
+    CHECK(invalidOpResponse["result"].value("isError", false) == false);
     CHECK(invalidOpResponse["result"]["structuredContent"].value("motivo", "") ==
           "invalid_arguments");
 
@@ -381,7 +381,7 @@ TEST_SUITE("MCP TinySprite tools") {
     opExtra["operation"]["type"] = "msx1";
     opExtra["operation"]["index"] = 0;
     json extraResponse = fixture.callTool("edit_tiny_sprite", opExtra, 27);
-    CHECK(extraResponse["result"].value("isError", false) == true);
+    CHECK(extraResponse["result"].value("isError", false) == false);
 
     editArgs["expectedRevision"] = revision;
     editArgs["operation"] = json::object();

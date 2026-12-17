@@ -84,6 +84,19 @@ TEST_SUITE("Workspace paths") {
     CHECK(resolved == "/ws/new.txt");
   }
 
+  TEST_CASE("Control characters in paths are rejected") {
+    WorkspaceFixture fixture;
+    fixture.fs->addTextFile("/ws/hello.bas", "10 END\n");
+    std::string resolved;
+    WorkspaceError error;
+    std::string nulPath = std::string("hello.bas") + '\0' + ".txt";
+    CHECK(fixture.resolver->resolvePath(nulPath, "", resolved, error) == false);
+    CHECK(error.code == "invalid_path");
+    CHECK(fixture.resolver->resolvePath("bad\nname.txt", "", resolved,
+                                        error) == false);
+    CHECK(error.code == "invalid_path");
+  }
+
   TEST_CASE("Workspace escape and external symlinks are rejected") {
     WorkspaceFixture fixture;
     fixture.fs->addDirectory("/ws/sub");

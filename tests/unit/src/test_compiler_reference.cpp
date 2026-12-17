@@ -21,7 +21,8 @@ TEST_SUITE("Compiler reference catalog") {
   TEST_CASE("Catalog entries are deterministic and complete") {
     CompilerReferenceCatalog catalog;
     REQUIRE(catalog.entries().size() > 150);
-    CHECK(catalog.sections().size() == 8);
+    CHECK(catalog.sections().size() == 9);
+    CHECK(catalog.findSection("openmsxSetup") != nullptr);
 
     std::string previous;
     for (std::size_t i = 0; i < catalog.entries().size(); i++) {

@@ -41,11 +41,20 @@ bool parseNonNegativeInteger(const std::string& value, std::size_t& number) {
   return true;
 }
 
-json stringSchema(int minLength) {
+json stringSchema(int minLength, const std::string& description = "") {
   json schema = json::object();
   schema["type"] = "string";
   if (minLength > 0) schema["minLength"] = minLength;
+  if (!description.empty()) schema["description"] = description;
   return schema;
+}
+
+json revisionSchema() {
+  return stringSchema(
+      1,
+      "Content revision from the matching read tool. Replacing an existing "
+      "file requires the current revision; a mismatch returns "
+      "revision_mismatch.");
 }
 
 json booleanSchema() {
@@ -229,7 +238,7 @@ McpToolOutcome validationOutcome(const std::string& code,
                                  const std::string& detail,
                                  const std::string& hint) {
   McpToolOutcome outcome;
-  outcome.isError = true;
+  outcome.isError = false;
   outcome.message = "Validation error";
   outcome.structuredContent = recoverableContent(code, detail, hint);
   return outcome;
@@ -549,7 +558,10 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
                     "konamiSCC"});
     props["auto"] = booleanSchema();
     props["inputPath"] = stringSchema(1);
-    props["outputPath"] = stringSchema(1);
+    props["outputPath"] = stringSchema(
+        1,
+        "Existing workspace directory where the ROM and symbol "
+        "artifacts are written. Defaults to the source file directory.");
     props["pinGameGraphics"] = booleanSchema();
     props["forceOverflowModules"] =
         arraySchema(stringSchema(1));
@@ -564,8 +576,8 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
     tool.title = "Compile MSX-BASIC program";
     tool.description =
         "Compile a workspace MSX-BASIC source file. Returns a compilationId, "
-        "artifact metadata, statistics, and diagnostics. Deprecated CLI "
-        "options are rejected.";
+        "artifact metadata, statistics, and diagnostics. outputPath must be an "
+        "existing workspace directory; deprecated CLI options are rejected.";
     tool.inputSchema = toolInputSchema(props, {"path"});
     tool.readOnlyHint = false;
     tool.destructiveHint = true;
@@ -1074,7 +1086,7 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
     props["path"] = stringSchema(1);
     props["line"] = integerSchema(1, 0, true, false);
     props["text"] = stringSchema(0);
-    props["expectedRevision"] = stringSchema(1);
+    props["expectedRevision"] = revisionSchema();
 
     McpToolDefinition tool;
     tool.name = "set_line";
@@ -1122,7 +1134,7 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
     props["path"] = stringSchema(1);
     props["line"] = integerSchema(1, 0, true, false);
     props["text"] = stringSchema(0);
-    props["expectedRevision"] = stringSchema(1);
+    props["expectedRevision"] = revisionSchema();
 
     McpToolDefinition tool;
     tool.name = "insert_line";
@@ -1170,7 +1182,7 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
     json props = json::object();
     props["path"] = stringSchema(1);
     props["line"] = integerSchema(1, 0, true, false);
-    props["expectedRevision"] = stringSchema(1);
+    props["expectedRevision"] = revisionSchema();
 
     McpToolDefinition tool;
     tool.name = "delete_line";
@@ -1626,7 +1638,7 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
     json props = json::object();
     props["path"] = stringSchema(1);
     props["type"] = enumSchema({"msx1", "msx2"});
-    props["expectedRevision"] = stringSchema(1);
+    props["expectedRevision"] = revisionSchema();
     json slotsSchema = arraySchema(tinySpriteSlotSchema());
     slotsSchema["minItems"] = 1;
     slotsSchema["maxItems"] = 64;
@@ -1709,7 +1721,7 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
 
     json props = json::object();
     props["path"] = stringSchema(1);
-    props["expectedRevision"] = stringSchema(1);
+    props["expectedRevision"] = revisionSchema();
     props["operation"] = operationSchema;
 
     McpToolDefinition tool;
@@ -1868,7 +1880,7 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
   {
     json props = json::object();
     props["path"] = stringSchema(1);
-    props["expectedRevision"] = stringSchema(1);
+    props["expectedRevision"] = revisionSchema();
     json colors = arraySchema(mtfColorSchema());
     colors["minItems"] = 16;
     colors["maxItems"] = 16;
@@ -1943,7 +1955,7 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
 
     json props = json::object();
     props["path"] = stringSchema(1);
-    props["expectedRevision"] = stringSchema(1);
+    props["expectedRevision"] = revisionSchema();
     props["operation"] = operationSchema;
 
     McpToolDefinition tool;
@@ -2111,7 +2123,7 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
   {
     json props = json::object();
     props["path"] = stringSchema(1);
-    props["expectedRevision"] = stringSchema(1);
+    props["expectedRevision"] = revisionSchema();
     props["tileCount"] = integerSchema(1, 256, true, true);
     props["tileLimit"] = integerSchema(1, 256, true, true);
     json tiles = arraySchema(mtfTileSchema());
@@ -2184,7 +2196,7 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
 
     json props = json::object();
     props["path"] = stringSchema(1);
-    props["expectedRevision"] = stringSchema(1);
+    props["expectedRevision"] = revisionSchema();
     props["operation"] = operationSchema;
 
     McpToolDefinition tool;
@@ -2368,7 +2380,7 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
   {
     json props = json::object();
     props["path"] = stringSchema(1);
-    props["expectedRevision"] = stringSchema(1);
+    props["expectedRevision"] = revisionSchema();
     props["count"] = integerSchema(1, 65535, true, true);
     props["gridWidth"] = integerSchema(1, 32, true, true);
     props["gridHeight"] = integerSchema(1, 32, true, true);
@@ -2387,9 +2399,10 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
         "Create or replace a workspace .SC4Super binary document from count, "
         "grid width/height, project limit, and count tile-index grids. Output "
         "uses the canonical one-byte or three-byte count header and is "
-        "written atomically. If a sibling .SC4Map exists it is validated and "
-        "rewritten when the map index width must change; sibling revisions "
-        "are reported in relatedFiles.";
+        "written atomically. Existing files require a matching "
+        "expectedRevision; missing revisions return file_exists. If a sibling "
+        ".SC4Map exists it is validated and rewritten when the map index "
+        "width must change; sibling revisions are reported in relatedFiles.";
     tool.inputSchema = toolInputSchema(
         props, {"path", "count", "gridWidth", "gridHeight", "limit",
                 "supertiles"});
@@ -2466,7 +2479,7 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
 
     json props = json::object();
     props["path"] = stringSchema(1);
-    props["expectedRevision"] = stringSchema(1);
+    props["expectedRevision"] = revisionSchema();
     props["operation"] = operationSchema;
 
     McpToolDefinition tool;
@@ -2654,7 +2667,7 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
   {
     json props = json::object();
     props["path"] = stringSchema(1);
-    props["expectedRevision"] = stringSchema(1);
+    props["expectedRevision"] = revisionSchema();
     props["width"] = integerSchema(1, 1024, true, true);
     props["height"] = integerSchema(1, 1024, true, true);
     props["rows"] = arraySchema(
@@ -2668,7 +2681,9 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
         "height, and height rows of width supertile indices. Requires a "
         "readable same-basename .SC4Super; indices are validated against its "
         "count, the map index width follows its count encoding, and compiler "
-        "block limits are checked before writing atomically.";
+        "block limits are checked before writing atomically. Existing files "
+        "require a matching expectedRevision; missing revisions return "
+        "file_exists.";
     tool.inputSchema =
         toolInputSchema(props, {"path", "width", "height", "rows"});
     tool.readOnlyHint = false;
@@ -2746,7 +2761,7 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
 
     json props = json::object();
     props["path"] = stringSchema(1);
-    props["expectedRevision"] = stringSchema(1);
+    props["expectedRevision"] = revisionSchema();
     props["operation"] = operationSchema;
 
     McpToolDefinition tool;
@@ -2890,7 +2905,8 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
     json props = json::object();
     props["section"] =
         enumSchema({"overview", "msxBasic", "statements", "functions",
-                    "specialCommands", "dataTypes", "limitations", "formats"});
+                    "specialCommands", "dataTypes", "limitations", "formats",
+                    "openmsxSetup"});
     props["name"] = stringSchema(1);
 
     McpToolDefinition tool;
@@ -2898,11 +2914,12 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
     tool.title = "Read the embedded compiler reference";
     tool.description =
         "Read a compact offline reference for MSX-BASIC and msxbas2rom "
-        "compiler syntax. Use section to browse supported statements, "
-        "functions, special CMD commands, data types, limitations, and ROM "
-        "or symbol formats, or name to look up a command/function/alias. "
-        "The catalog is embedded in the server and needs no workspace, files, "
-        "or network access.";
+        "compiler syntax, or use section openmsxSetup for agent guidance on "
+        "configuring openMSX with a JSON file and --mcp-config. Use section "
+        "to browse supported statements, functions, special CMD commands, "
+        "data types, limitations, ROM or symbol formats, and openMSX setup, "
+        "or name to look up a command/function/alias. The catalog is embedded "
+        "in the server and needs no workspace, files, or network access.";
     tool.inputSchema = toolInputSchema(props, {});
     tool.readOnlyHint = true;
     tool.destructiveHint = false;
@@ -2958,7 +2975,8 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
               "reference_not_found",
               "Compiler reference section '" + sectionId + "' was not found.",
               "Use overview, msxBasic, statements, functions, "
-              "specialCommands, dataTypes, limitations, or formats.");
+              "specialCommands, dataTypes, limitations, formats, or "
+              "openmsxSetup.");
         }
         matchedEntries = section->entries;
         title = section->title;
