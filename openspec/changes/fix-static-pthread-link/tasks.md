@@ -13,7 +13,7 @@
 
 ## 3. Cross-Distribution Verification
 
-- [ ] 3.1 Trigger Launchpad PPA builds for Focal (glibc 2.31, amd64) and Bionic (glibc 2.27, amd64 and i386) and verify the unit-test `std::thread` cases no longer crash and the builds complete successfully.
-- [ ] 3.2 Verify Jammy, Noble, and Resolute PPA builds still succeed with the unconditional whole-archive flag, confirming no regression on glibc versions with merged libpthread.
-- [ ] 3.3 On Focal or Bionic, smoke-test the packaged release binary's MCP mode (`msxbas2rom --mcp` startup/handshake) to confirm `std::thread` creation succeeds in the static release binary.
+- [x] 3.1 Trigger Launchpad PPA builds for Focal (glibc 2.31, amd64) and Bionic (glibc 2.27, amd64 and i386) and verify the unit-test `std::thread` cases no longer crash and the builds complete successfully.
+- [x] 3.2 Verify Jammy, Noble, and Resolute PPA builds still succeed with the unconditional whole-archive flag, confirming no regression on glibc versions with merged libpthread.
+- [x] 3.3 On Focal or Bionic, smoke-test the packaged release binary's MCP mode (`msxbas2rom --mcp` startup/handshake) to confirm `std::thread` creation succeeds in the static release binary.
 - [x] 3.4 Run `openspec validate fix-static-pthread-link --strict` and verify the change validates without warnings.
