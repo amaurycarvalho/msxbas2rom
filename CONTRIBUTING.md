@@ -166,8 +166,11 @@ make test-coverage
 
 `make test-unit` builds with `_GLIBCXX_ASSERTIONS` so bounds errors fail on
 every Linux toolchain. `make test-sanitize` runs the same unit suite with
-AddressSanitizer and UndefinedBehaviorSanitizer in separate `tests/unit/obj-sanitize`
-and `tests/unit/bin-sanitize` directories, leaving the normal build intact.
+AddressSanitizer, UndefinedBehaviorSanitizer, and LeakSanitizer on Linux in
+separate `tests/unit/obj-sanitize` and `tests/unit/bin-sanitize` directories,
+leaving the normal build intact. `make test-tsan` is an opt-in local target that
+runs the suite with ThreadSanitizer in `tests/unit/obj-tsan` and
+`tests/unit/bin-tsan`.
 
 Run `make lint-all` for a full local lint, and `make quality-gate` before
 pushing to run the full lint plus architecture, coverage, kernel and

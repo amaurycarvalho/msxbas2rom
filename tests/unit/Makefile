@@ -3,7 +3,7 @@
 # by Amaury Carvalho (2025)                                                    #
 #------------------------------------------------------------------------------#
 
-.PHONY: all clean setup build build-init run run-in-process sanitize coverage
+.PHONY: all clean setup build build-init run run-in-process sanitize tsan coverage
 
 CC = gcc
 CXX = g++
@@ -21,6 +21,7 @@ CPPFLAGS = -I. $(foreach dir,$(INC),-I$(dir))
 DEPFLAGS = -MMD -MP
 TMP = ./tmp
 SANITIZE ?= 0
+SANITIZER_RUN =
 
 ifeq ($(SANITIZE),1)
  OBJ = ./obj-sanitize
@@ -29,6 +30,13 @@ ifeq ($(SANITIZE),1)
           -fsanitize=address,undefined -fno-omit-frame-pointer -g
  LDFLAGS = -fsanitize=address,undefined -fno-omit-frame-pointer -g -O0
  SANITIZER_ENV = ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1
+else ifeq ($(SANITIZE),tsan)
+ OBJ = ./obj-tsan
+ BIN = ./bin-tsan
+ CFLAGS = -Wall -fexceptions -std=c++11 $(OSFLAG) -O1 -D_GLIBCXX_ASSERTIONS \
+          -fsanitize=thread -fno-omit-frame-pointer -g
+ LDFLAGS = -fsanitize=thread -fno-omit-frame-pointer -g -O1
+ SANITIZER_ENV = TSAN_OPTIONS=halt_on_error=1
 else
  OBJ = ./obj
  BIN = ./bin
@@ -53,13 +61,19 @@ else
  ifeq ($(UNAME_S),Linux)
    OSFLAG += -D LINUX -pthread
    LDFLAGS += -pthread
-   ifneq ($(SANITIZE),1)
+   ifeq ($(SANITIZE),1)
+     SANITIZER_ENV = ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1
+   endif
+   ifeq ($(SANITIZE),tsan)
+     SANITIZER_RUN = setarch $(shell uname -m) -R
+   endif
+   ifeq ($(SANITIZE),0)
      LDFLAGS += -Wl,--whole-archive -lpthread -Wl,--no-whole-archive
    endif
  endif
  ifeq ($(UNAME_S),Darwin)
    OSFLAG += -D MacOS -pthread
-   ifneq ($(SANITIZE),1)
+   ifeq ($(SANITIZE),0)
      LDFLAGS =
    endif
    LDFLAGS += -pthread
@@ -71,16 +85,19 @@ all:
 
 run: build
 	@echo "🧭 Running unit tests..."
-	@$(SANITIZER_ENV) $(TEST_BIN)
+	@$(SANITIZER_ENV) $(SANITIZER_RUN) $(TEST_BIN)
 	@echo "✅ Unit testing finished"
 
 run-in-process: build
 	@echo "🧭 Running unit tests in-process..."
-	@$(SANITIZER_ENV) $(TEST_BIN) --in-process
+	@$(SANITIZER_ENV) $(SANITIZER_RUN) $(TEST_BIN) --in-process
 	@echo "✅ Unit testing finished"
 
 sanitize:
 	@$(MAKE) SANITIZE=1 run
+
+tsan:
+	@$(MAKE) SANITIZE=tsan run
 
 build: setup $(TEST_BIN)
 
@@ -89,6 +106,7 @@ clean:
 	@rm -rf $(BIN)/*
 	@rm -rf $(OBJ)/*
 	@rm -rf ./bin-sanitize ./obj-sanitize
+	@rm -rf ./bin-tsan ./obj-tsan
 	@rm -rf $(TMP)/*
 
 setup:
