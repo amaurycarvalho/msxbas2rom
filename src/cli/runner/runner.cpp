@@ -34,6 +34,7 @@
 #include "debug_capture_store.h"
 #include "file_workspace_file_system.h"
 #include "mcp_dispatcher.h"
+#include "mcp_server_config.h"
 #include "mcp_server.h"
 #include "mcp_tool_handlers.h"
 #include "mcp_tool_registry.h"
@@ -117,27 +118,45 @@ int runCli(int argc, char* argv[]) {
     auto mcpResourceSource = make_shared<WorkspaceResourceContentSource>(
         workspaceFs, workspaceResolver);
 
-    OpenMsxLauncherConfig launcherConfig;
+    McpServerConfig mcpConfig;
+    if (!opts->mcpConfig.empty()) {
+      string configError;
+      if (!loadMcpServerConfigFile(opts->mcpConfig, mcpConfig,
+                                   configError)) {
+        fprintf(stderr, "ERROR: %s\n", configError.c_str());
+        return 1;
+      }
+    }
+
+    McpOpenMsxEnvironmentConfig openmsxEnvironment;
     const char* openmsxExecutable = std::getenv("OPENMSX_EXECUTABLE");
     if (openmsxExecutable && *openmsxExecutable) {
-      launcherConfig.executable = openmsxExecutable;
+      openmsxEnvironment.hasExecutable = true;
+      openmsxEnvironment.executable = openmsxExecutable;
     }
     const char* openmsxFlatpak = std::getenv("OPENMSX_FLATPAK_APP");
     if (openmsxFlatpak && *openmsxFlatpak) {
-      launcherConfig.flatpakApp = openmsxFlatpak;
+      openmsxEnvironment.hasFlatpakApp = true;
+      openmsxEnvironment.flatpakApp = openmsxFlatpak;
     }
     const char* openmsxSettings = std::getenv("MSX_DEBUG_SETTINGS");
     if (openmsxSettings && *openmsxSettings) {
-      launcherConfig.settingsPath = openmsxSettings;
+      openmsxEnvironment.hasSettingsPath = true;
+      openmsxEnvironment.settingsPath = openmsxSettings;
     }
     const char* openmsxArgs = std::getenv("OPENMSX_ARGS");
     if (openmsxArgs && *openmsxArgs) {
-      string parseError;
-      if (!parseOpenMsxArgs(openmsxArgs, launcherConfig.extraArgs,
-                            parseError)) {
-        fprintf(stderr, "ERROR: %s\n", parseError.c_str());
-        return 1;
-      }
+      openmsxEnvironment.hasArgs = true;
+      openmsxEnvironment.args = openmsxArgs;
+    }
+
+    OpenMsxLauncherConfig launcherConfig;
+    string launcherError;
+    if (!buildOpenMsxLauncherConfig(
+            opts->mcpConfig.empty() ? nullptr : &mcpConfig,
+            openmsxEnvironment, launcherConfig, launcherError)) {
+      fprintf(stderr, "ERROR: %s\n", launcherError.c_str());
+      return 1;
     }
 
     auto debugCaptureRunner =
@@ -182,6 +201,11 @@ int runCli(int argc, char* argv[]) {
 
   if (!opts->workspace.empty()) {
     printf("ERROR: --workspace requires --mcp\n");
+    return 1;
+  }
+
+  if (!opts->mcpConfig.empty()) {
+    printf("ERROR: --mcp-config requires --mcp\n");
     return 1;
   }
 

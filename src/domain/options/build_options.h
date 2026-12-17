@@ -51,6 +51,7 @@ class BuildOptions {
   //! @brief Options paths
   string inputPath, outputPath;
   string workspace;
+  string mcpConfig;
 
   //! @brief Options error message
   string errorMessage;

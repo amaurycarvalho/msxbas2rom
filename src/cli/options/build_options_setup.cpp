@@ -56,6 +56,10 @@ void BuildOptionsSetup::setupParser() {
                    "Workspace root for MCP server (default=current directory)",
                    true, false,
                    [&](const std::string& val) { workspace = val; });
+  parser.addOption("", "--mcp-config",
+                   "MCP startup configuration JSON file",
+                   true, false,
+                   [&](const std::string& val) { mcpConfig = val; });
 
   /// path options setup
   parser.addOption("-i", "--inputPath", "Input path (default=source file path)",

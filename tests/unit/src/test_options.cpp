@@ -183,6 +183,20 @@ TEST_SUITE("Options") {
     CHECK(opts.hasMcpIncompatibleOptions() == false);
   }
 
+  TEST_CASE("Parses MCP configuration file option") {
+    BuildOptionsSetup opts;
+    char arg0[] = "msxbas2rom";
+    char arg1[] = "--mcp";
+    char arg2[] = "--mcp-config";
+    char arg3[] = "mcp-config.json";
+    char* argv[] = {arg0, arg1, arg2, arg3};
+
+    REQUIRE(opts.parse(4, argv) == true);
+    CHECK(opts.mcp == true);
+    CHECK(opts.mcpConfig == "mcp-config.json");
+    CHECK(opts.hasMcpIncompatibleOptions() == false);
+  }
+
   TEST_CASE("Rejects compile options and files combined with MCP mode") {
     BuildOptionsSetup withFile;
     char arg0[] = "msxbas2rom";

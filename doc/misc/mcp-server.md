@@ -11,11 +11,16 @@ network ports and does not fetch external documentation.
 Start the server directly from a terminal or from an MCP client:
 
 ```bash
-msxbas2rom --mcp --workspace /path/to/project
+msxbas2rom --mcp --workspace /path/to/project [--mcp-config /path/to/config.json]
 ```
 
 - `--workspace <dir>` selects the workspace root. It is optional and defaults
   to the current working directory. It is valid only together with `--mcp`.
+- `--mcp-config <file>` optionally loads trusted startup JSON configuration
+  once when the server starts. It is valid only together with `--mcp`; the
+  server does not auto-discover configuration files in the workspace. Missing,
+  malformed, schema-invalid, or conflicting files report an error on `stderr`
+  and exit non-zero before serving requests.
 - In MCP mode the process reads newline-delimited JSON-RPC 2.0 messages from
   `stdin`, writes only valid MCP JSON-RPC messages to `stdout`, sends logs and
   diagnostics to `stderr`, and exits with status 0 when `stdin` closes.
@@ -28,8 +33,10 @@ Configure your client to launch the binary as a stdio MCP server. The exact
 configuration file depends on the client; the values are:
 
 - command: absolute path to `msxbas2rom` (or `msxbas2rom` on `PATH`)
-- arguments: `--mcp`, optionally `--workspace`, `/path/to/your/project`
+- arguments: `--mcp`, optionally `--workspace /path/to/your/project` and
+  `--mcp-config /path/to/config.json`
 - environment: none required; optional openMSX variables are described below
+  and override matching JSON fields
 
 Generic stdio configuration example:
 
@@ -70,8 +77,9 @@ resource indices.
 Suggested agent checklist:
 
 1. Locate the `msxbas2rom` binary and choose the project workspace directory.
-2. Register or launch `msxbas2rom --mcp --workspace <project-root>` as a stdio
-   MCP server; do not use HTTP/SSE or network transports.
+2. Register or launch `msxbas2rom --mcp --workspace <project-root>` (optionally
+   adding `--mcp-config <file>`) as a stdio MCP server; do not use HTTP/SSE or
+   network transports.
 3. Verify the connection with `server/discover` and `tools/list` (28 tools).
 4. Call `get_compiler_reference` to inspect supported statements, functions,
    special `CMD` commands, data types, limitations, and output formats.
@@ -79,6 +87,83 @@ Suggested agent checklist:
    compile with `compile_program`, and inspect diagnostics/symbols/resources.
 6. Recompile after source or resource changes instead of relying on stale
    compilation handles.
+
+### Configuring openMSX with a JSON file for `--mcp-config`
+
+An agent can also configure the openMSX launcher through a JSON file passed to
+`--mcp-config`. Give it instructions similar to the following:
+
+```text
+Configure openMSX for the msxbas2rom embedded MCP server using a JSON file and
+launch the server with --mcp-config.
+
+1. Inspect this machine to detect the openMSX installation: look for a native
+   openMSX executable on PATH (or in common install locations), or a Flatpak
+   application such as org.openmsx.openMSX. Ask the user only when the choice
+   or paths are ambiguous, and respect their preferences.
+2. Create a JSON configuration file (for example .mcp-openmsx.json) with
+   "version": 1 and a "tools.openmsx" object. Use either "executable" plus
+   optional "args", or "flatpakApp", never both in the same file. Optionally
+   add "settingsPath"; a relative path is resolved from the JSON file's
+   directory, and "~" is not expanded. Example for a native executable:
+   {
+     "version": 1,
+     "tools": {
+       "openmsx": {
+         "executable": "openmsx",
+         "args": ["-ext", "fmpac"],
+         "settingsPath": "settings.xml"
+       }
+     }
+   }
+   For a Flatpak installation use only "flatpakApp" (for example
+   "flatpakApp": "org.openmsx.openMSX") and no "executable" or "args".
+3. Validate the JSON syntax and schema before launching: required integer
+   "version": 1, correct value types, no unknown fields, and no
+   "flatpakApp" combined with "executable" or "args".
+4. Register and launch the server as a stdio MCP server with:
+     msxbas2rom --mcp --workspace <project-root> --mcp-config <config.json>
+5. Verify the connection with server/discover and tools/list (expect 28 tools).
+   Environment variables (OPENMSX_EXECUTABLE, OPENMSX_ARGS, OPENMSX_FLATPAK_APP,
+   MSX_DEBUG_SETTINGS) override matching JSON fields per field. An invalid
+   configuration prints a diagnostic on stderr and exits non-zero before the
+   server serves MCP requests; fix the file and restart the server.
+```
+
+Native executable JSON example:
+
+```json
+{
+  "version": 1,
+  "tools": {
+    "openmsx": {
+      "executable": "openmsx",
+      "args": ["-ext", "fmpac"],
+      "settingsPath": "settings.xml"
+    }
+  }
+}
+```
+
+Flatpak JSON example (do not combine `flatpakApp` with `executable` or `args`):
+
+```json
+{
+  "version": 1,
+  "tools": {
+    "openmsx": {
+      "flatpakApp": "org.openmsx.openMSX",
+      "settingsPath": "settings.xml"
+    }
+  }
+}
+```
+
+Launch example:
+
+```bash
+msxbas2rom --mcp --workspace <project-root> --mcp-config <config.json>
+```
 
 ## Compiler reference tool (offline)
 
@@ -252,12 +337,54 @@ MSX memory debug tools:
 - `get_msx_screenshot` returns the screenshot as an MCP `image/png` content
   block plus path/size metadata.
 
+### Startup JSON configuration
+
+The optional `--mcp-config <file>` file provides a versioned alternative to
+openMSX environment variables. It is read once at MCP startup and leaves the
+28-tool catalog and tool schemas unchanged:
+
+```json
+{
+  "version": 1,
+  "tools": {
+    "openmsx": {
+      "executable": "openmsx",
+      "args": ["-ext", "fmpac"],
+      "settingsPath": "settings.xml"
+    }
+  }
+}
+```
+
+- `version` is required and must be the integer `1`.
+- `tools` and `tools.openmsx` are optional. In version 1 the only accepted tool
+  is `openmsx`, with optional `executable`, `args` (array of non-empty strings
+  passed without shell parsing), `flatpakApp`, and `settingsPath`.
+- Unknown fields or tool names, wrong types, and empty strings are rejected.
+- `flatpakApp` cannot be combined with `executable` or `args` within the same
+  JSON file. When values come from different sources (JSON plus environment),
+  `flatpakApp` wins and `executable`/`args` are ignored, matching existing
+  Flatpak behavior.
+- Precedence is defaults < JSON file < non-empty environment variables, per
+  field. Environment mapping: `OPENMSX_EXECUTABLE` -> `executable`,
+  `OPENMSX_ARGS` -> `args` (shell-word parsed without shell evaluation),
+  `OPENMSX_FLATPAK_APP` -> `flatpakApp`, and `MSX_DEBUG_SETTINGS` ->
+  `settingsPath`.
+- A JSON `settingsPath` may be absolute or relative to the directory containing
+  the configuration file; `~` is not expanded. `MSX_DEBUG_SETTINGS` keeps its
+  existing process-working-directory relative behavior.
+- Invalid JSON, schema violations, unknown fields, and Flatpak conflicts print
+  a diagnostic to `stderr` and exit non-zero before serving MCP requests.
+- Configuration changes require restarting the MCP server; tool calls cannot
+  modify startup settings.
+
 ### openMSX launcher configuration and optional live check
 
-The openMSX launcher is configured only at MCP server startup through trusted
-environment variables: `OPENMSX_EXECUTABLE` (default `openmsx`), `OPENMSX_ARGS`
-(shell-word list parsed without shell evaluation), `OPENMSX_FLATPAK_APP`, and
-`MSX_DEBUG_SETTINGS`. Tool calls cannot select an arbitrary executable or raw
+The openMSX launcher is configured at MCP server startup through the optional
+JSON file and/or trusted environment variables: `OPENMSX_EXECUTABLE` (default
+`openmsx`), `OPENMSX_ARGS` (shell-word list parsed without shell evaluation),
+`OPENMSX_FLATPAK_APP`, and `MSX_DEBUG_SETTINGS`. Environment variables override
+matching JSON fields. Tool calls cannot select an arbitrary executable or raw
 Tcl. Joystick input events require an X11 display and `python-xlib`; without
 them the tool reports `joystick_unavailable` instead of silently skipping
 events.
@@ -272,8 +399,12 @@ make -C tests/integration mcp-live-smoke
 ## Troubleshooting
 
 - **No response or connection failure**: confirm the client launches
-  `msxbas2rom --mcp --workspace <dir>` over stdio and that `--workspace` is not
-  used without `--mcp`.
+  `msxbas2rom --mcp --workspace <dir>` over stdio and that `--workspace` and
+  `--mcp-config` are not used without `--mcp`.
+- **MCP configuration startup failure**: check `--mcp-config` points to a
+  readable file with `version: 1`, valid types, no unknown fields, and no
+  `flatpakApp` plus `executable`/`args` conflict; errors are reported on
+  `stderr` with a non-zero exit before the server starts.
 - **Protocol error `-32022`**: use protocol revision `2026-07-28`.
 - **`invalid_arguments`**: check the tool's strict `inputSchema`; unknown or
   deprecated fields are rejected without executing the operation.
@@ -281,8 +412,9 @@ make -C tests/integration mcp-live-smoke
   edits and use the fresh `compilationId` and resource map.
 - **`path_outside_workspace`**: use workspace-relative paths confined to the
   configured root.
-- **`joystick_unavailable`/openMSX failures**: verify `OPENMSX_EXECUTABLE`,
-  display availability, and the live smoke command above.
+- **`joystick_unavailable`/openMSX failures**: verify `OPENMSX_EXECUTABLE` or
+  the JSON `tools.openmsx.executable`, display availability, and the live smoke
+  command above.
 - **Tool errors**: inspect `motivo`, `detalhe`, and `dica` in
   `structuredContent`; recoverable errors leave files unchanged.
 
@@ -291,4 +423,5 @@ make -C tests/integration mcp-live-smoke
 The compiler reference catalog is embedded in the binary. No MCP tool fetches
 the project wiki, MSX2 Technical Handbook, or any network resource. No network
 listener is opened. The openMSX launcher accepts only startup-configured
-trusted executable/settings values and never accepts raw Tcl from tool calls.
+trusted executable/settings values, whether from `--mcp-config` or environment
+variables, and never accepts raw Tcl from tool calls.

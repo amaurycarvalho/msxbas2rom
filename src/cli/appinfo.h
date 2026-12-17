@@ -66,6 +66,7 @@ Special options:
 MCP options:
     --mcp = start embedded MCP server over stdio
     --workspace <dir> = workspace root for MCP server (default=current directory)
+    --mcp-config <file> = optional MCP startup JSON configuration file
 
 Output: <filename.rom>
 

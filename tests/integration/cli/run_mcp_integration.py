@@ -5,7 +5,6 @@ import json
 import os
 import re
 import select
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -158,14 +157,87 @@ def run():
                                              encoding="utf-8")
         stub_path = Path(stub_directory) / "stub_openmsx.py"
         stub_path.write_text(STUB_OPENMSX, encoding="utf-8")
+        config_path = Path(stub_directory) / "mcp-config.json"
+        config_path.write_text(json.dumps({
+            "version": 1,
+            "tools": {
+                "openmsx": {
+                    "executable": sys.executable,
+                    "args": [str(stub_path)],
+                }
+            },
+        }), encoding="utf-8")
         env = os.environ.copy()
-        env["OPENMSX_EXECUTABLE"] = sys.executable
-        env["OPENMSX_ARGS"] = shlex.quote(str(stub_path))
-        for name in ("OPENMSX_FLATPAK_APP", "MSX_DEBUG_SETTINGS"):
+        for name in ("OPENMSX_EXECUTABLE", "OPENMSX_ARGS",
+                     "OPENMSX_FLATPAK_APP", "MSX_DEBUG_SETTINGS"):
             env.pop(name, None)
 
+        missing_config = Path(stub_directory) / "missing-config.json"
+        malformed_config = Path(stub_directory) / "malformed-config.json"
+        malformed_config.write_text("{", encoding="utf-8")
+        schema_config = Path(stub_directory) / "schema-config.json"
+        schema_config.write_text(json.dumps({
+            "version": 1,
+            "tools": {"openmsx": {"unknown": True}},
+        }), encoding="utf-8")
+        conflict_config = Path(stub_directory) / "conflict-config.json"
+        conflict_config.write_text(json.dumps({
+            "version": 1,
+            "tools": {
+                "openmsx": {
+                    "flatpakApp": "org.openmsx.openMSX",
+                    "args": ["-ext"],
+                }
+            },
+        }), encoding="utf-8")
+
+        invalid_config_cases = [
+            (missing_config, "Cannot read MCP configuration file",
+             "missing config"),
+            (malformed_config, "Malformed JSON configuration",
+             "malformed config"),
+            (schema_config, "tools.openmsx.unknown", "schema config"),
+            (conflict_config, "cannot be combined", "Flatpak conflict"),
+        ]
+        for invalid_path, expected_error, label in invalid_config_cases:
+            result = subprocess.run(
+                [APP, "--mcp", "--workspace", str(workspace),
+                 "--mcp-config", str(invalid_path)],
+                input="",
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=15,
+                env=env,
+            )
+            check(result.returncode != 0,
+                  f"{label}: expected non-zero startup exit, "
+                  f"got {result.returncode}")
+            check(expected_error in result.stderr,
+                  f"{label}: stderr missing {expected_error!r}: "
+                  f"{result.stderr!r}")
+            check(result.stdout == "",
+                  f"{label}: unexpected startup stdout: {result.stdout!r}")
+
+        outside_mcp = subprocess.run(
+            [APP, "--mcp-config", str(config_path)],
+            input="",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=15,
+            env=env,
+        )
+        check(outside_mcp.returncode != 0,
+              "outside MCP mode: expected non-zero exit")
+        check("--mcp-config requires --mcp" in
+              outside_mcp.stdout + outside_mcp.stderr,
+              f"outside MCP mode: missing diagnostic: "
+              f"{outside_mcp.stdout!r} {outside_mcp.stderr!r}")
+
         process = subprocess.Popen(
-            [APP, "--mcp", "--workspace", str(workspace)],
+            [APP, "--mcp", "--workspace", str(workspace),
+             "--mcp-config", str(config_path)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
