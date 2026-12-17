@@ -200,6 +200,11 @@ TEST_SUITE("MCP workspace tools") {
     McpTestFixture fixture;
     fixture.addText("edit.bas", "10 A=1\r\n20 B=2\r\n30 END\r\n");
     fixture.addBinary("data.bin", std::vector<unsigned char>{1, 2, 3});
+    fixture.addBinary("screen.SC4Map",
+                      std::vector<unsigned char>{0x20, 0x00});
+    fixture.addBinary("screen.SC4Pal", std::vector<unsigned char>{0x00});
+    fixture.addBinary("screen.SC4Tiles", std::vector<unsigned char>{0x01});
+    fixture.addBinary("screen.SC4Super", std::vector<unsigned char>{0x01});
     fixture.addText("out.rom", "generated");
 
     json getArgs = json::object();
@@ -282,6 +287,27 @@ TEST_SUITE("MCP workspace tools") {
     json binaryResult = fixture.callTool("get_line", binaryArgs, 59);
     CHECK(binaryResult["result"]["structuredContent"].value("motivo", "") ==
           "binary_file");
+
+    for (const char* path :
+         {"screen.SC4Pal", "screen.SC4Tiles", "screen.SC4Super",
+          "screen.SC4Map"}) {
+      json mtfArgs = json::object();
+      mtfArgs["path"] = path;
+      mtfArgs["line"] = 1;
+      json refused = fixture.callTool("get_line", mtfArgs, 590);
+      CHECK(refused["result"].value("isError", false) == false);
+      CHECK(refused["result"]["structuredContent"].value("motivo", "") ==
+            "binary_file");
+      json search = json::object();
+      search["path"] = path;
+      search["pattern"] = "x";
+      json searchRefused = fixture.callTool("search_source", search, 591);
+      CHECK(searchRefused["result"].value("isError", false) == false);
+      CHECK(searchRefused["result"]["structuredContent"].value("ok", false) ==
+            true);
+      CHECK(searchRefused["result"]["structuredContent"]["matches"].size() ==
+            0);
+    }
 
     json generatedArgs = json::object();
     generatedArgs["path"] = "out.rom";
@@ -392,6 +418,34 @@ TEST_SUITE("MCP search tool") {
     CHECK(outsideResponse["result"].value("isError", false) == false);
     CHECK(outsideResponse["result"]["structuredContent"].value("motivo", "") ==
           "path_outside_workspace");
+  }
+}
+
+
+TEST_SUITE("MCP tool inventory") {
+  TEST_CASE("Tool list contains all 27 registered tools") {
+    McpTestFixture fixture;
+    json response = fixture.request("tools/list", json::object(), 100);
+    REQUIRE(response.contains("result"));
+    const json& tools = response["result"]["tools"];
+    CHECK(tools.size() == 27);
+    const char* expected[] = {
+        "compile_program", "get_symbols", "get_compilation_debug",
+        "get_line", "get_lines", "set_line", "insert_line", "delete_line",
+        "search_source", "get_tiny_sprite", "write_tiny_sprite",
+        "edit_tiny_sprite", "capture_msx_memory", "read_msx_memory",
+        "get_msx_screenshot", "get_mtf_palette", "write_mtf_palette",
+        "edit_mtf_palette", "get_mtf_tileset", "write_mtf_tileset",
+        "edit_mtf_tileset", "get_mtf_supertiles", "write_mtf_supertiles",
+        "edit_mtf_supertiles", "get_mtf_map", "write_mtf_map",
+        "edit_mtf_map"};
+    for (std::size_t i = 0; i < 27; i++) {
+      bool found = false;
+      for (std::size_t j = 0; j < tools.size(); j++) {
+        if (tools[j].value("name", "") == expected[i]) found = true;
+      }
+      CHECK(found);
+    }
   }
 }
 

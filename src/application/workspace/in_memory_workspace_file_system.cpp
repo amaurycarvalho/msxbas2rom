@@ -167,6 +167,13 @@ bool InMemoryWorkspaceFileSystem::writeTextAtomic(const std::string& path,
   return true;
 }
 
+bool InMemoryWorkspaceFileSystem::writeBinaryAtomic(
+    const std::string& path, const std::vector<unsigned char>& content,
+    std::string& error) {
+  std::string bytes(content.begin(), content.end());
+  return writeTextAtomic(path, bytes, error);
+}
+
 bool InMemoryWorkspaceFileSystem::listDirectory(
     const std::string& path, std::vector<std::string>& names,
     std::string& error) {

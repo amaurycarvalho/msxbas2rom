@@ -224,6 +224,81 @@ bool FileWorkspaceFileSystem::writeTextAtomic(const std::string& path,
   return true;
 }
 
+bool FileWorkspaceFileSystem::writeBinaryAtomic(
+    const std::string& path, const std::vector<unsigned char>& content,
+    std::string& error) {
+  std::string canonical;
+  if (!canonicalize(path, canonical, error)) return false;
+
+  bool exists = false, isDir = false, isFile = false;
+  statPath(canonical, exists, isDir, isFile);
+  if (isDir) {
+    error = "Target is a directory: " + path;
+    return false;
+  }
+
+  std::string parent = workspace_path::parent(canonical);
+  if (parent.empty()) parent = ".";
+  if (!isDirectory(parent)) {
+    error = "Parent directory not found: " + parent;
+    return false;
+  }
+
+  static unsigned long counter = 0;
+  unsigned long suffix = ++counter;
+#ifdef _WIN32
+  unsigned long pid = static_cast<unsigned long>(GetCurrentProcessId());
+#else
+  unsigned long pid = static_cast<unsigned long>(getpid());
+#endif
+  char tempName[128];
+  std::snprintf(tempName, sizeof(tempName), ".msxbas2rom_tmp_%lu_%lu",
+                pid, suffix);
+  std::string tempPath = workspace_path::join(parent, tempName);
+
+  {
+    std::ofstream file(tempPath.c_str(), std::ios::binary | std::ios::trunc);
+    if (!file) {
+      error = "Cannot create temporary file in: " + parent;
+      return false;
+    }
+    if (!content.empty()) {
+      file.write(reinterpret_cast<const char*>(content.data()),
+                 static_cast<std::streamsize>(content.size()));
+    }
+    file.close();
+    if (!file) {
+      std::remove(tempPath.c_str());
+      error = "Cannot write temporary file: " + tempPath;
+      return false;
+    }
+  }
+
+#ifndef _WIN32
+  struct stat existingInfo;
+  if (exists && stat(canonical.c_str(), &existingInfo) == 0) {
+    chmod(tempPath.c_str(), existingInfo.st_mode & 07777);
+  }
+#endif
+
+#ifdef _WIN32
+  if (!MoveFileExA(tempPath.c_str(), canonical.c_str(),
+                   MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    std::remove(tempPath.c_str());
+    error = "Cannot replace file: " + path;
+    return false;
+  }
+#else
+  if (std::rename(tempPath.c_str(), canonical.c_str()) != 0) {
+    std::remove(tempPath.c_str());
+    error = "Cannot replace file: " + path;
+    return false;
+  }
+#endif
+  error.clear();
+  return true;
+}
+
 bool FileWorkspaceFileSystem::listDirectory(
     const std::string& path, std::vector<std::string>& names,
     std::string& error) {

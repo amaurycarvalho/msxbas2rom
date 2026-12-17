@@ -19,6 +19,7 @@
 #include "mcp_tool_registry.h"
 #include "msx_debug_capture_service.h"
 #include "msx_memory_reader.h"
+#include "mtf_service.h"
 #include "recording_resource_content_source.h"
 #include "recording_source_resolver.h"
 #include "snapshot_staleness_checker.h"
@@ -309,6 +310,203 @@ json searchMatchesToJson(const std::vector<SourceSearchMatch>& matches) {
     list.push_back(item);
   }
   return list;
+}
+
+json mtfColorSchema() {
+  json props = json::object();
+  props["r"] = integerSchema(0, 7, true, true);
+  props["g"] = integerSchema(0, 7, true, true);
+  props["b"] = integerSchema(0, 7, true, true);
+  return objectSchema(props, {"r", "g", "b"});
+}
+
+json mtfTileRowSchema() {
+  json props = json::object();
+  json bits = stringSchema(1);
+  bits["minLength"] = 8;
+  bits["maxLength"] = 8;
+  props["bits"] = bits;
+  props["fg"] = integerSchema(0, 15, true, true);
+  props["bg"] = integerSchema(0, 15, true, true);
+  return objectSchema(props, {"bits", "fg", "bg"});
+}
+
+json mtfTileSchema() {
+  json props = json::object();
+  json rows = arraySchema(mtfTileRowSchema());
+  rows["minItems"] = 8;
+  rows["maxItems"] = 8;
+  props["rows"] = rows;
+  return objectSchema(props, {"rows"});
+}
+
+json mtfGridSchema() {
+  return arraySchema(arraySchema(integerSchema(0, 255, true, true)));
+}
+
+json mtfColorToJson(const MtfColor& color) {
+  json item = json::object();
+  item["r"] = color.r;
+  item["g"] = color.g;
+  item["b"] = color.b;
+  return item;
+}
+
+json mtfTileRowsToJson(const MtfTile& tile) {
+  json rows = json::array();
+  for (std::size_t i = 0; i < tile.rows.size(); i++) {
+    json row = json::object();
+    row["bits"] = tile.rows[i].bits;
+    row["fg"] = tile.rows[i].fg;
+    row["bg"] = tile.rows[i].bg;
+    rows.push_back(row);
+  }
+  return rows;
+}
+
+json mtfTileToJson(const MtfTilesetTileResult& tile) {
+  json item = json::object();
+  item["index"] = tile.index;
+  item["rows"] = mtfTileRowsToJson(tile.tile);
+  return item;
+}
+
+json mtfGridRowsToJson(const std::vector<std::vector<int> >& rows) {
+  json list = json::array();
+  for (std::size_t i = 0; i < rows.size(); i++) {
+    json row = json::array();
+    for (std::size_t j = 0; j < rows[i].size(); j++) {
+      row.push_back(rows[i][j]);
+    }
+    list.push_back(row);
+  }
+  return list;
+}
+
+json mtfRelatedFilesToJson(const std::vector<MtfRelatedFile>& files) {
+  json list = json::array();
+  for (std::size_t i = 0; i < files.size(); i++) {
+    json item = json::object();
+    item["path"] = files[i].path;
+    item["role"] = files[i].role;
+    item["revision"] = files[i].revision;
+    list.push_back(item);
+  }
+  return list;
+}
+
+bool parseMtfColor(const json& value, MtfColor& color) {
+  if (!value.is_object() || !value.contains("r") || !value.contains("g") ||
+      !value.contains("b")) {
+    return false;
+  }
+  color = MtfColor(value.value("r", 0), value.value("g", 0),
+                   value.value("b", 0));
+  return true;
+}
+
+bool parseMtfTile(const json& value, MtfTile& tile, std::string& detail) {
+  if (!value.is_object() || !value.contains("rows") ||
+      !value["rows"].is_array() || value["rows"].size() != 8) {
+    detail = "tile must contain exactly 8 rows";
+    return false;
+  }
+  tile = MtfTile();
+  for (std::size_t i = 0; i < value["rows"].size(); i++) {
+    const json& item = value["rows"][i];
+    if (!item.is_object() || !item.contains("bits") ||
+        !item["bits"].is_string() || !item.contains("fg") ||
+        !item.contains("bg")) {
+      detail = "each tile row requires bits, fg, and bg";
+      return false;
+    }
+    MtfTileRow row;
+    row.bits = item["bits"].get<std::string>();
+    row.fg = item.value("fg", 0);
+    row.bg = item.value("bg", 0);
+    tile.rows.push_back(row);
+  }
+  return true;
+}
+
+bool parseMtfSuperGrid(const json& value, MtfSupertile& supertile,
+                       std::string& detail) {
+  if (!value.is_array() || value.empty()) {
+    detail = "supertile grid must be a non-empty array of rows";
+    return false;
+  }
+  supertile = MtfSupertile();
+  std::size_t rowWidth = 0;
+  for (std::size_t i = 0; i < value.size(); i++) {
+    if (!value[i].is_array() || value[i].empty()) {
+      detail = "supertile grid rows must be non-empty arrays";
+      return false;
+    }
+    if (i == 0) {
+      rowWidth = value[i].size();
+    } else if (value[i].size() != rowWidth) {
+      detail = "supertile grid rows must have equal length";
+      return false;
+    }
+    for (std::size_t j = 0; j < value[i].size(); j++) {
+      supertile.tiles.push_back(value[i][j].get<int>());
+    }
+  }
+  supertile.rowCount = static_cast<int>(value.size());
+  supertile.columnCount = static_cast<int>(rowWidth);
+  return true;
+}
+
+bool parseMtfPaletteColors(const json& value, MtfPalette& palette,
+                           std::string& detail) {
+  if (!value.is_array()) {
+    detail = "colors must be an array of 16 RGB entries";
+    return false;
+  }
+  palette = MtfPalette();
+  for (std::size_t i = 0; i < value.size(); i++) {
+    MtfColor color;
+    if (!parseMtfColor(value[i], color)) {
+      detail = "each palette color requires r, g, and b";
+      return false;
+    }
+    palette.colors.push_back(color);
+  }
+  return true;
+}
+
+bool parseMtfTilesetTiles(const json& value, std::vector<MtfTile>& tiles,
+                          std::string& detail) {
+  if (!value.is_array()) {
+    detail = "tiles must be an array";
+    return false;
+  }
+  tiles.clear();
+  for (std::size_t i = 0; i < value.size(); i++) {
+    MtfTile tile;
+    if (!parseMtfTile(value[i], tile, detail)) return false;
+    tiles.push_back(tile);
+  }
+  return true;
+}
+
+bool parseMtfMapRows(const json& value, int width, int height,
+                     std::vector<int>& cells, std::string& detail) {
+  if (!value.is_array() || static_cast<int>(value.size()) != height) {
+    detail = "rows must contain exactly height row arrays";
+    return false;
+  }
+  cells.clear();
+  for (std::size_t i = 0; i < value.size(); i++) {
+    if (!value[i].is_array() || static_cast<int>(value[i].size()) != width) {
+      detail = "each map row must contain exactly width integers";
+      return false;
+    }
+    for (std::size_t j = 0; j < value[i].size(); j++) {
+      cells.push_back(value[i][j].get<int>());
+    }
+  }
+  return true;
 }
 
 }  // namespace
@@ -1591,6 +1789,1074 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
       McpToolOutcome outcome;
       outcome.isError = false;
       outcome.message = "TinySprite updated";
+      outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+  {
+    json props = json::object();
+    props["path"] = stringSchema(1);
+
+    McpToolDefinition tool;
+    tool.name = "get_mtf_palette";
+    tool.title = "Read an MSX Tile Forge palette";
+    tool.description =
+        "Read a workspace .SC4Pal binary palette and return its 16 RGB colors "
+        "(channels 0..7), content revision, and warnings without modifying "
+        "the file.";
+    tool.inputSchema = toolInputSchema(props, {"path"});
+    tool.readOnlyHint = true;
+    tool.destructiveHint = false;
+    tool.idempotentHint = true;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.mtfService) {
+        return internalOutcome("MTF service is not configured");
+      }
+      MtfPaletteReadResult result;
+      WorkspaceError error;
+      if (!deps.mtfService->readPalette(
+              args.value("path", std::string()), result, error)) {
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["path"] = result.path;
+      structured["revision"] = result.revision;
+      structured["colorCount"] = 16;
+      json colors = json::array();
+      for (std::size_t i = 0; i < result.palette.colors.size(); i++) {
+        colors.push_back(mtfColorToJson(result.palette.colors[i]));
+      }
+      structured["colors"] = colors;
+      structured["warnings"] = warningsToJson(result.warnings);
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "MTF palette retrieved";
+      outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json props = json::object();
+    props["path"] = stringSchema(1);
+    props["expectedRevision"] = stringSchema(1);
+    json colors = arraySchema(mtfColorSchema());
+    colors["minItems"] = 16;
+    colors["maxItems"] = 16;
+    props["colors"] = colors;
+
+    McpToolDefinition tool;
+    tool.name = "write_mtf_palette";
+    tool.title = "Create or replace an MSX Tile Forge palette";
+    tool.description =
+        "Create or replace a workspace .SC4Pal binary palette from 16 RGB "
+        "entries with channels 0..7. Output is canonical .SC4Pal bytes with "
+        "zeroed reserved bytes written atomically. Existing files require a "
+        "matching expectedRevision; missing revisions return file_exists.";
+    tool.inputSchema = toolInputSchema(props, {"path", "colors"});
+    tool.readOnlyHint = false;
+    tool.destructiveHint = true;
+    tool.idempotentHint = false;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.mtfService) {
+        return internalOutcome("MTF service is not configured");
+      }
+      MtfPalette palette;
+      std::string detail;
+      if (!parseMtfPaletteColors(args.value("colors", json::array()),
+                                 palette, detail)) {
+        return validationOutcome("invalid_arguments", detail,
+                                 "Provide exactly 16 RGB entries.");
+      }
+      MtfMutationResult result;
+      WorkspaceError error;
+      if (!deps.mtfService->writePalette(
+              args.value("path", std::string()), palette,
+              args.value("expectedRevision", std::string()), result, error)) {
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["path"] = result.path;
+      structured["revision"] = result.revision;
+      structured["colorCount"] = 16;
+      structured["relatedFiles"] = mtfRelatedFilesToJson(result.relatedFiles);
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "MTF palette written";
+      outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json updateProps = json::object();
+    updateProps["index"] = integerSchema(0, 15, true, true);
+    updateProps["r"] = integerSchema(0, 7, true, true);
+    updateProps["g"] = integerSchema(0, 7, true, true);
+    updateProps["b"] = integerSchema(0, 7, true, true);
+    updateProps["color"] = mtfColorSchema();
+    json updateSchema = objectSchema(updateProps, {"index"});
+
+    json operationProps = json::object();
+    operationProps["kind"] = enumSchema({"setColor", "setColors"});
+    operationProps["index"] = integerSchema(0, 15, true, true);
+    operationProps["color"] = mtfColorSchema();
+    json entries = arraySchema(updateSchema);
+    entries["minItems"] = 1;
+    entries["maxItems"] = 16;
+    operationProps["entries"] = entries;
+    json operationSchema = objectSchema(operationProps, {"kind"});
+
+    json props = json::object();
+    props["path"] = stringSchema(1);
+    props["expectedRevision"] = stringSchema(1);
+    props["operation"] = operationSchema;
+
+    McpToolDefinition tool;
+    tool.name = "edit_mtf_palette";
+    tool.title = "Edit an MSX Tile Forge palette";
+    tool.description =
+        "Semantically edit an existing workspace .SC4Pal file with setColor "
+        "or setColors operations while preserving untouched palette entries. "
+        "Writes are atomic and support expectedRevision checks.";
+    tool.inputSchema = toolInputSchema(props, {"path", "operation"});
+    tool.readOnlyHint = false;
+    tool.destructiveHint = true;
+    tool.idempotentHint = false;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.mtfService) {
+        return internalOutcome("MTF service is not configured");
+      }
+      if (!args.contains("operation") || !args["operation"].is_object()) {
+        return validationOutcome("invalid_arguments",
+                                 "operation must be an object",
+                                 "Provide an operation with kind.");
+      }
+      const json& operation = args["operation"];
+      std::string kind = operation.value("kind", std::string());
+      MtfPaletteEditOperation edit;
+      if (kind == "setColor") {
+        if (!operation.contains("index") || !operation.contains("color") ||
+            operation.contains("entries")) {
+          return validationOutcome(
+              "invalid_arguments",
+              "setColor requires index and color and does not accept entries",
+              "Provide operation.index and operation.color.");
+        }
+        edit.kind = MtfPaletteEditKind::SetColor;
+        edit.hasIndex = true;
+        edit.index = operation.value("index", 0);
+        edit.hasColor = true;
+        if (!parseMtfColor(operation["color"], edit.color)) {
+          return validationOutcome("invalid_arguments",
+                                   "color requires r, g, and b channels",
+                                   "Provide an RGB color object.");
+        }
+      } else if (kind == "setColors") {
+        if (!operation.contains("entries") ||
+            !operation["entries"].is_array() || operation.contains("index") ||
+            operation.contains("color")) {
+          return validationOutcome(
+              "invalid_arguments",
+              "setColors requires entries and does not accept index or color",
+              "Provide operation.entries with index and RGB values.");
+        }
+        edit.kind = MtfPaletteEditKind::SetColors;
+        for (std::size_t i = 0; i < operation["entries"].size(); i++) {
+          const json& entry = operation["entries"][i];
+          MtfPaletteColorEntry colorEntry;
+          if (!entry.is_object() || !entry.contains("index")) {
+            return validationOutcome("invalid_arguments",
+                                     "each entry requires an index",
+                                     "Provide entry.index and RGB values.");
+          }
+          colorEntry.index = entry.value("index", 0);
+          if (entry.contains("color")) {
+            if (!parseMtfColor(entry["color"], colorEntry.color)) {
+              return validationOutcome("invalid_arguments",
+                                       "entry color requires r, g, and b",
+                                       "Provide an RGB color object.");
+            }
+          } else if (entry.contains("r") && entry.contains("g") &&
+                     entry.contains("b")) {
+            colorEntry.color = MtfColor(entry.value("r", 0),
+                                        entry.value("g", 0),
+                                        entry.value("b", 0));
+          } else {
+            return validationOutcome(
+                "invalid_arguments",
+                "entry requires color or r, g, and b channels",
+                "Provide RGB values for each entry.");
+          }
+          edit.entries.push_back(colorEntry);
+        }
+      } else {
+        return validationOutcome("invalid_arguments",
+                                 "Unknown MTF palette edit operation",
+                                 "Use setColor or setColors.");
+      }
+      MtfMutationResult result;
+      WorkspaceError error;
+      if (!deps.mtfService->editPalette(
+              args.value("path", std::string()), edit,
+              args.value("expectedRevision", std::string()), result, error)) {
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["path"] = result.path;
+      structured["revision"] = result.revision;
+      structured["colorCount"] = 16;
+      structured["relatedFiles"] = mtfRelatedFilesToJson(result.relatedFiles);
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "MTF palette updated";
+      outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json props = json::object();
+    props["path"] = stringSchema(1);
+    props["tile"] = integerSchema(0, 255, true, true);
+
+    McpToolDefinition tool;
+    tool.name = "get_mtf_tileset";
+    tool.title = "Read an MSX Tile Forge tileset";
+    tool.description =
+        "Read a workspace .SC4Tiles binary tileset and return tile count, "
+        "project limit, content revision, and all tiles or one selected tile "
+        "with eight rows of pattern bits and foreground/background colors. "
+        "The file is never modified.";
+    tool.inputSchema = toolInputSchema(props, {"path"});
+    tool.readOnlyHint = true;
+    tool.destructiveHint = false;
+    tool.idempotentHint = true;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.mtfService) {
+        return internalOutcome("MTF service is not configured");
+      }
+      bool hasTile = args.contains("tile");
+      int tile = args.value("tile", 0);
+      MtfTilesetReadResult result;
+      WorkspaceError error;
+      if (!deps.mtfService->readTileset(
+              args.value("path", std::string()), hasTile, tile, result,
+              error)) {
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["path"] = result.path;
+      structured["revision"] = result.revision;
+      structured["tileCount"] = result.tileCount;
+      structured["tileLimit"] = result.tileLimit;
+      json tiles = json::array();
+      for (std::size_t i = 0; i < result.tiles.size(); i++) {
+        tiles.push_back(mtfTileToJson(result.tiles[i]));
+      }
+      structured["tiles"] = tiles;
+      structured["warnings"] = warningsToJson(result.warnings);
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "MTF tileset retrieved";
+      outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json props = json::object();
+    props["path"] = stringSchema(1);
+    props["expectedRevision"] = stringSchema(1);
+    props["tileCount"] = integerSchema(1, 256, true, true);
+    props["tileLimit"] = integerSchema(1, 256, true, true);
+    json tiles = arraySchema(mtfTileSchema());
+    tiles["minItems"] = 1;
+    tiles["maxItems"] = 256;
+    props["tiles"] = tiles;
+
+    McpToolDefinition tool;
+    tool.name = "write_mtf_tileset";
+    tool.title = "Create or replace an MSX Tile Forge tileset";
+    tool.description =
+        "Create or replace a workspace .SC4Tiles binary tileset from tile "
+        "count, project limit, and 1..256 tiles with eight rows of 8-bit "
+        "pattern strings and foreground/background colors. Output is "
+        "canonical .SC4Tiles bytes written atomically; existing files require "
+        "a matching expectedRevision.";
+    tool.inputSchema =
+        toolInputSchema(props, {"path", "tileCount", "tileLimit", "tiles"});
+    tool.readOnlyHint = false;
+    tool.destructiveHint = true;
+    tool.idempotentHint = false;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.mtfService) {
+        return internalOutcome("MTF service is not configured");
+      }
+      MtfTileset tileset;
+      tileset.tileCount = args.value("tileCount", 0);
+      tileset.tileLimit = args.value("tileLimit", 0);
+      std::string detail;
+      if (!parseMtfTilesetTiles(args.value("tiles", json::array()),
+                                tileset.tiles, detail)) {
+        return validationOutcome("invalid_arguments", detail,
+                                 "Provide 8-row tile definitions.");
+      }
+      MtfMutationResult result;
+      WorkspaceError error;
+      if (!deps.mtfService->writeTileset(
+              args.value("path", std::string()), tileset,
+              args.value("expectedRevision", std::string()), result, error)) {
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["path"] = result.path;
+      structured["revision"] = result.revision;
+      structured["tileCount"] = result.tileCount;
+      structured["tileLimit"] = result.tileLimit;
+      structured["relatedFiles"] = mtfRelatedFilesToJson(result.relatedFiles);
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "MTF tileset written";
+      outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json operationProps = json::object();
+    operationProps["kind"] = enumSchema(
+        {"setTile", "insertTile", "deleteTile", "setTileLimit"});
+    operationProps["index"] = integerSchema(0, 256, true, true);
+    operationProps["tile"] = mtfTileSchema();
+    operationProps["tileLimit"] = integerSchema(1, 256, true, true);
+    operationProps["replacement"] = integerSchema(0, 256, true, true);
+    json operationSchema = objectSchema(operationProps, {"kind"});
+
+    json props = json::object();
+    props["path"] = stringSchema(1);
+    props["expectedRevision"] = stringSchema(1);
+    props["operation"] = operationSchema;
+
+    McpToolDefinition tool;
+    tool.name = "edit_mtf_tileset";
+    tool.title = "Edit an MSX Tile Forge tileset";
+    tool.description =
+        "Semantically edit an existing workspace .SC4Tiles file with "
+        "setTile, insertTile, deleteTile, or setTileLimit operations. "
+        "Unchanged tiles are preserved, sibling .SC4Super references are "
+        "shifted when tile indices change, referenced deletions require a "
+        "replacement index, and writes are atomic.";
+    tool.inputSchema = toolInputSchema(props, {"path", "operation"});
+    tool.readOnlyHint = false;
+    tool.destructiveHint = true;
+    tool.idempotentHint = false;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.mtfService) {
+        return internalOutcome("MTF service is not configured");
+      }
+      if (!args.contains("operation") || !args["operation"].is_object()) {
+        return validationOutcome("invalid_arguments",
+                                 "operation must be an object",
+                                 "Provide an operation with kind.");
+      }
+      const json& operation = args["operation"];
+      std::string kind = operation.value("kind", std::string());
+      MtfTilesetEditOperation edit;
+      std::string detail;
+      if (kind == "setTile" || kind == "insertTile") {
+        if (!operation.contains("index") || !operation.contains("tile") ||
+            operation.contains("tileLimit") ||
+            operation.contains("replacement")) {
+          return validationOutcome(
+              "invalid_arguments",
+              kind + " requires index and tile and does not accept "
+                     "tileLimit or replacement",
+              "Provide operation.index and operation.tile.");
+        }
+        edit.kind = kind == "setTile" ? MtfTilesetEditKind::SetTile
+                                      : MtfTilesetEditKind::InsertTile;
+        edit.hasIndex = true;
+        edit.index = operation.value("index", 0);
+        edit.hasTile = true;
+        if (!parseMtfTile(operation["tile"], edit.tile, detail)) {
+          return validationOutcome("invalid_arguments", detail,
+                                   "Provide an 8-row tile definition.");
+        }
+      } else if (kind == "deleteTile") {
+        if (!operation.contains("index") || operation.contains("tile") ||
+            operation.contains("tileLimit")) {
+          return validationOutcome(
+              "invalid_arguments",
+              "deleteTile requires index and does not accept tile or "
+              "tileLimit",
+              "Provide operation.index and optional replacement.");
+        }
+        edit.kind = MtfTilesetEditKind::DeleteTile;
+        edit.hasIndex = true;
+        edit.index = operation.value("index", 0);
+        if (operation.contains("replacement")) {
+          edit.hasReplacement = true;
+          edit.replacement = operation.value("replacement", 0);
+        }
+      } else if (kind == "setTileLimit") {
+        if (!operation.contains("tileLimit") || operation.contains("index") ||
+            operation.contains("tile") || operation.contains("replacement")) {
+          return validationOutcome(
+              "invalid_arguments",
+              "setTileLimit requires tileLimit and does not accept index, "
+              "tile, or replacement",
+              "Provide operation.tileLimit between 1 and 256.");
+        }
+        edit.kind = MtfTilesetEditKind::SetTileLimit;
+        edit.hasTileLimit = true;
+        edit.tileLimit = operation.value("tileLimit", 0);
+      } else {
+        return validationOutcome("invalid_arguments",
+                                 "Unknown MTF tileset edit operation",
+                                 "Use setTile, insertTile, deleteTile, or "
+                                 "setTileLimit.");
+      }
+      MtfMutationResult result;
+      WorkspaceError error;
+      if (!deps.mtfService->editTileset(
+              args.value("path", std::string()), edit,
+              args.value("expectedRevision", std::string()), result, error)) {
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["path"] = result.path;
+      structured["revision"] = result.revision;
+      structured["tileCount"] = result.tileCount;
+      structured["tileLimit"] = result.tileLimit;
+      structured["relatedFiles"] = mtfRelatedFilesToJson(result.relatedFiles);
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "MTF tileset updated";
+      outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json props = json::object();
+    props["path"] = stringSchema(1);
+    props["index"] = integerSchema(0, 0, true, false);
+    props["offset"] = integerSchema(0, 0, true, false);
+    props["pageSize"] = integerSchema(1, 64, true, true);
+
+    McpToolDefinition tool;
+    tool.name = "get_mtf_supertiles";
+    tool.title = "Read MSX Tile Forge supertiles";
+    tool.description =
+        "Read a workspace .SC4Super binary document and return count, limit, "
+        "grid dimensions, revision, warnings, and either one selected "
+        "supertile or a bounded page of grids with nextOffset continuation. "
+        "A missing sibling .SC4Tiles is reported as a warning.";
+    tool.inputSchema = toolInputSchema(props, {"path"});
+    tool.readOnlyHint = true;
+    tool.destructiveHint = false;
+    tool.idempotentHint = true;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.mtfService) {
+        return internalOutcome("MTF service is not configured");
+      }
+      bool hasIndex = args.contains("index");
+      if (hasIndex && (args.contains("offset") || args.contains("pageSize"))) {
+        return validationOutcome(
+            "invalid_arguments",
+            "index cannot be combined with offset or pageSize",
+            "Provide either index or offset/pageSize.");
+      }
+      int offset = args.value("offset", 0);
+      int pageSize = args.value("pageSize", 16);
+      MtfSupertilesReadResult result;
+      WorkspaceError error;
+      if (!deps.mtfService->readSupertiles(
+              args.value("path", std::string()), hasIndex,
+              args.value("index", 0), offset, pageSize, result, error)) {
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["path"] = result.path;
+      structured["revision"] = result.revision;
+      structured["count"] = result.count;
+      structured["limit"] = result.limit;
+      structured["gridWidth"] = result.gridWidth;
+      structured["gridHeight"] = result.gridHeight;
+      structured["offset"] = result.offset;
+      structured["pageSize"] = result.pageSize;
+      structured["total"] = result.total;
+      structured["hasNext"] = result.hasNext;
+      structured["nextOffset"] = result.nextOffset;
+      json supertiles = json::array();
+      for (std::size_t i = 0; i < result.supertiles.size(); i++) {
+        json item = json::object();
+        item["index"] = result.supertiles[i].index;
+        item["grid"] = mtfGridRowsToJson(result.supertiles[i].rows);
+        supertiles.push_back(item);
+      }
+      structured["supertiles"] = supertiles;
+      structured["warnings"] = warningsToJson(result.warnings);
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "MTF supertiles retrieved";
+      outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json props = json::object();
+    props["path"] = stringSchema(1);
+    props["expectedRevision"] = stringSchema(1);
+    props["count"] = integerSchema(1, 65535, true, true);
+    props["gridWidth"] = integerSchema(1, 32, true, true);
+    props["gridHeight"] = integerSchema(1, 32, true, true);
+    props["limit"] = integerSchema(1, 65535, true, true);
+    json itemProps = json::object();
+    itemProps["grid"] = mtfGridSchema();
+    json supertiles = arraySchema(objectSchema(itemProps, {"grid"}));
+    supertiles["minItems"] = 1;
+    supertiles["maxItems"] = 65535;
+    props["supertiles"] = supertiles;
+
+    McpToolDefinition tool;
+    tool.name = "write_mtf_supertiles";
+    tool.title = "Create or replace MSX Tile Forge supertiles";
+    tool.description =
+        "Create or replace a workspace .SC4Super binary document from count, "
+        "grid width/height, project limit, and count tile-index grids. Output "
+        "uses the canonical one-byte or three-byte count header and is "
+        "written atomically. If a sibling .SC4Map exists it is validated and "
+        "rewritten when the map index width must change; sibling revisions "
+        "are reported in relatedFiles.";
+    tool.inputSchema = toolInputSchema(
+        props, {"path", "count", "gridWidth", "gridHeight", "limit",
+                "supertiles"});
+    tool.readOnlyHint = false;
+    tool.destructiveHint = true;
+    tool.idempotentHint = false;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.mtfService) {
+        return internalOutcome("MTF service is not configured");
+      }
+      MtfSupertiles document;
+      document.count = args.value("count", 0);
+      document.gridWidth = args.value("gridWidth", 0);
+      document.gridHeight = args.value("gridHeight", 0);
+      document.limit = args.value("limit", 0);
+      if (!args.contains("supertiles") || !args["supertiles"].is_array()) {
+        return validationOutcome("invalid_arguments",
+                                 "supertiles must be an array",
+                                 "Provide count supertile grids.");
+      }
+      for (std::size_t i = 0; i < args["supertiles"].size(); i++) {
+        const json& item = args["supertiles"][i];
+        if (!item.is_object() || !item.contains("grid")) {
+          return validationOutcome("invalid_arguments",
+                                   "each supertile requires a grid",
+                                   "Provide a grid of tile indices.");
+        }
+        MtfSupertile supertile;
+        std::string detail;
+        if (!parseMtfSuperGrid(item["grid"], supertile, detail)) {
+          return validationOutcome("invalid_arguments", detail,
+                                   "Provide a rectangular grid of tile "
+                                   "indices.");
+        }
+        document.supertiles.push_back(supertile);
+      }
+      MtfMutationResult result;
+      WorkspaceError error;
+      if (!deps.mtfService->writeSupertiles(
+              args.value("path", std::string()), document,
+              args.value("expectedRevision", std::string()), result, error)) {
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["path"] = result.path;
+      structured["revision"] = result.revision;
+      structured["count"] = result.supertileCount;
+      structured["gridWidth"] = result.gridWidth;
+      structured["gridHeight"] = result.gridHeight;
+      structured["limit"] = result.supertileLimit;
+      structured["relatedFiles"] = mtfRelatedFilesToJson(result.relatedFiles);
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "MTF supertiles written";
+      outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json operationProps = json::object();
+    operationProps["kind"] = enumSchema(
+        {"setSupertile", "insertSupertile", "deleteSupertile", "setLimit"});
+    operationProps["index"] = integerSchema(0, 0, true, false);
+    operationProps["grid"] = mtfGridSchema();
+    operationProps["limit"] = integerSchema(1, 65535, true, true);
+    operationProps["replacement"] = integerSchema(0, 0, true, false);
+    json operationSchema = objectSchema(operationProps, {"kind"});
+
+    json props = json::object();
+    props["path"] = stringSchema(1);
+    props["expectedRevision"] = stringSchema(1);
+    props["operation"] = operationSchema;
+
+    McpToolDefinition tool;
+    tool.name = "edit_mtf_supertiles";
+    tool.title = "Edit MSX Tile Forge supertiles";
+    tool.description =
+        "Semantically edit an existing workspace .SC4Super file with "
+        "setSupertile, insertSupertile, deleteSupertile, or setLimit "
+        "operations. Sibling .SC4Map references are shifted for inserts and "
+        "deletes, crossing the 255/256 count boundary rewrites the map index "
+        "width, referenced deletions require a replacement index, and writes "
+        "are atomic with relatedFiles reporting.";
+    tool.inputSchema = toolInputSchema(props, {"path", "operation"});
+    tool.readOnlyHint = false;
+    tool.destructiveHint = true;
+    tool.idempotentHint = false;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.mtfService) {
+        return internalOutcome("MTF service is not configured");
+      }
+      if (!args.contains("operation") || !args["operation"].is_object()) {
+        return validationOutcome("invalid_arguments",
+                                 "operation must be an object",
+                                 "Provide an operation with kind.");
+      }
+      const json& operation = args["operation"];
+      std::string kind = operation.value("kind", std::string());
+      MtfSupertilesEditOperation edit;
+      std::string detail;
+      if (kind == "setSupertile" || kind == "insertSupertile") {
+        if (!operation.contains("index") || !operation.contains("grid") ||
+            operation.contains("limit") ||
+            operation.contains("replacement")) {
+          return validationOutcome(
+              "invalid_arguments",
+              kind + " requires index and grid and does not accept limit or "
+                     "replacement",
+              "Provide operation.index and operation.grid.");
+        }
+        edit.kind = kind == "setSupertile"
+                        ? MtfSupertilesEditKind::SetSupertile
+                        : MtfSupertilesEditKind::InsertSupertile;
+        edit.hasIndex = true;
+        edit.index = operation.value("index", 0);
+        edit.hasSupertile = true;
+        if (!parseMtfSuperGrid(operation["grid"], edit.supertile, detail)) {
+          return validationOutcome("invalid_arguments", detail,
+                                   "Provide a rectangular grid of tile "
+                                   "indices.");
+        }
+      } else if (kind == "deleteSupertile") {
+        if (!operation.contains("index") || operation.contains("grid") ||
+            operation.contains("limit")) {
+          return validationOutcome(
+              "invalid_arguments",
+              "deleteSupertile requires index and does not accept grid or "
+              "limit",
+              "Provide operation.index and optional replacement.");
+        }
+        edit.kind = MtfSupertilesEditKind::DeleteSupertile;
+        edit.hasIndex = true;
+        edit.index = operation.value("index", 0);
+        if (operation.contains("replacement")) {
+          edit.hasReplacement = true;
+          edit.replacement = operation.value("replacement", 0);
+        }
+      } else if (kind == "setLimit") {
+        if (!operation.contains("limit") || operation.contains("index") ||
+            operation.contains("grid") ||
+            operation.contains("replacement")) {
+          return validationOutcome(
+              "invalid_arguments",
+              "setLimit requires limit and does not accept index, grid, or "
+              "replacement",
+              "Provide operation.limit between 1 and 65535.");
+        }
+        edit.kind = MtfSupertilesEditKind::SetLimit;
+        edit.hasLimit = true;
+        edit.limit = operation.value("limit", 0);
+      } else {
+        return validationOutcome("invalid_arguments",
+                                 "Unknown MTF supertiles edit operation",
+                                 "Use setSupertile, insertSupertile, "
+                                 "deleteSupertile, or setLimit.");
+      }
+      MtfMutationResult result;
+      WorkspaceError error;
+      if (!deps.mtfService->editSupertiles(
+              args.value("path", std::string()), edit,
+              args.value("expectedRevision", std::string()), result, error)) {
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["path"] = result.path;
+      structured["revision"] = result.revision;
+      structured["count"] = result.supertileCount;
+      structured["gridWidth"] = result.gridWidth;
+      structured["gridHeight"] = result.gridHeight;
+      structured["limit"] = result.supertileLimit;
+      structured["relatedFiles"] = mtfRelatedFilesToJson(result.relatedFiles);
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "MTF supertiles updated";
+      outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json props = json::object();
+    props["path"] = stringSchema(1);
+    props["x"] = integerSchema(0, 0, true, false);
+    props["y"] = integerSchema(0, 0, true, false);
+    props["width"] = integerSchema(1, 64, true, true);
+    props["height"] = integerSchema(1, 64, true, true);
+
+    McpToolDefinition tool;
+    tool.name = "get_mtf_map";
+    tool.title = "Read an MSX Tile Forge map";
+    tool.description =
+        "Read a workspace .SC4Map binary document with a bounded supertile "
+        "coordinate window (x, y, width, height; default 16x16) and return "
+        "map dimensions, map index width, expanded tile dimensions, revision, "
+        "sibling .SC4Super metadata, the requested supertile-index rows, and "
+        "nextY row pagination metadata. Requires a readable same-basename "
+        ".SC4Super.";
+    tool.inputSchema = toolInputSchema(props, {"path"});
+    tool.readOnlyHint = true;
+    tool.destructiveHint = false;
+    tool.idempotentHint = true;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.mtfService) {
+        return internalOutcome("MTF service is not configured");
+      }
+      MtfMapReadResult result;
+      WorkspaceError error;
+      if (!deps.mtfService->readMap(
+              args.value("path", std::string()), args.value("x", 0),
+              args.value("y", 0), args.value("width", 0),
+              args.value("height", 0), result, error)) {
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["path"] = result.path;
+      structured["revision"] = result.revision;
+      structured["mapWidth"] = result.mapWidth;
+      structured["mapHeight"] = result.mapHeight;
+      structured["indexByteSize"] = result.indexByteSize;
+      structured["tileWidth"] = result.tileWidth;
+      structured["tileHeight"] = result.tileHeight;
+      json sibling = json::object();
+      sibling["count"] = result.siblingSupertiles.count;
+      sibling["gridWidth"] = result.siblingSupertiles.gridWidth;
+      sibling["gridHeight"] = result.siblingSupertiles.gridHeight;
+      sibling["indexByteSize"] = result.siblingSupertiles.indexByteSize;
+      structured["siblingSupertiles"] = sibling;
+      json window = json::object();
+      window["x"] = result.windowX;
+      window["y"] = result.windowY;
+      window["width"] = result.windowWidth;
+      window["height"] = result.windowHeight;
+      structured["window"] = window;
+      structured["rows"] = mtfGridRowsToJson(result.rows);
+      structured["hasMore"] = result.hasMore;
+      structured["nextY"] = result.nextY;
+      structured["warnings"] = warningsToJson(result.warnings);
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "MTF map retrieved";
+      outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json props = json::object();
+    props["path"] = stringSchema(1);
+    props["expectedRevision"] = stringSchema(1);
+    props["width"] = integerSchema(1, 1024, true, true);
+    props["height"] = integerSchema(1, 1024, true, true);
+    props["rows"] = arraySchema(
+        arraySchema(integerSchema(0, 0, true, false)));
+
+    McpToolDefinition tool;
+    tool.name = "write_mtf_map";
+    tool.title = "Create or replace an MSX Tile Forge map";
+    tool.description =
+        "Create or replace a workspace .SC4Map binary document from width, "
+        "height, and height rows of width supertile indices. Requires a "
+        "readable same-basename .SC4Super; indices are validated against its "
+        "count, the map index width follows its count encoding, and compiler "
+        "block limits are checked before writing atomically.";
+    tool.inputSchema =
+        toolInputSchema(props, {"path", "width", "height", "rows"});
+    tool.readOnlyHint = false;
+    tool.destructiveHint = true;
+    tool.idempotentHint = false;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.mtfService) {
+        return internalOutcome("MTF service is not configured");
+      }
+      MtfMap map;
+      map.width = args.value("width", 0);
+      map.height = args.value("height", 0);
+      std::string detail;
+      if (!parseMtfMapRows(args.value("rows", json::array()), map.width,
+                           map.height, map.cells, detail)) {
+        return validationOutcome("invalid_arguments", detail,
+                                 "Provide height rows of width supertile "
+                                 "indices.");
+      }
+      MtfMutationResult result;
+      WorkspaceError error;
+      if (!deps.mtfService->writeMap(
+              args.value("path", std::string()), map,
+              args.value("expectedRevision", std::string()), result, error)) {
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["path"] = result.path;
+      structured["revision"] = result.revision;
+      structured["mapWidth"] = result.mapWidth;
+      structured["mapHeight"] = result.mapHeight;
+      structured["indexByteSize"] = result.indexByteSize;
+      structured["tileWidth"] = result.tileWidth;
+      structured["tileHeight"] = result.tileHeight;
+      json sibling = json::object();
+      sibling["count"] = result.siblingSupertiles.count;
+      sibling["gridWidth"] = result.siblingSupertiles.gridWidth;
+      sibling["gridHeight"] = result.siblingSupertiles.gridHeight;
+      sibling["indexByteSize"] = result.siblingSupertiles.indexByteSize;
+      structured["siblingSupertiles"] = sibling;
+      structured["relatedFiles"] = mtfRelatedFilesToJson(result.relatedFiles);
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "MTF map written";
+      outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json cellProps = json::object();
+    cellProps["x"] = integerSchema(0, 0, true, false);
+    cellProps["y"] = integerSchema(0, 0, true, false);
+    cellProps["value"] = integerSchema(0, 0, true, false);
+    json cellSchema = objectSchema(cellProps, {"x", "y", "value"});
+
+    json operationProps = json::object();
+    operationProps["kind"] =
+        enumSchema({"setCell", "fillRect", "setCells", "resize"});
+    operationProps["x"] = integerSchema(0, 0, true, false);
+    operationProps["y"] = integerSchema(0, 0, true, false);
+    operationProps["value"] = integerSchema(0, 0, true, false);
+    operationProps["width"] = integerSchema(1, 1024, true, true);
+    operationProps["height"] = integerSchema(1, 1024, true, true);
+    json cells = arraySchema(cellSchema);
+    cells["minItems"] = 1;
+    cells["maxItems"] = 4096;
+    operationProps["cells"] = cells;
+    json operationSchema = objectSchema(operationProps, {"kind"});
+
+    json props = json::object();
+    props["path"] = stringSchema(1);
+    props["expectedRevision"] = stringSchema(1);
+    props["operation"] = operationSchema;
+
+    McpToolDefinition tool;
+    tool.name = "edit_mtf_map";
+    tool.title = "Edit an MSX Tile Forge map";
+    tool.description =
+        "Semantically edit an existing workspace .SC4Map file with setCell, "
+        "fillRect, setCells, or resize operations. Only the specified map "
+        "cells or dimensions change, supertile indices are validated against "
+        "the required same-basename .SC4Super, compiler block limits are "
+        "checked, and writes are atomic with relatedFiles reporting.";
+    tool.inputSchema = toolInputSchema(props, {"path", "operation"});
+    tool.readOnlyHint = false;
+    tool.destructiveHint = true;
+    tool.idempotentHint = false;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.mtfService) {
+        return internalOutcome("MTF service is not configured");
+      }
+      if (!args.contains("operation") || !args["operation"].is_object()) {
+        return validationOutcome("invalid_arguments",
+                                 "operation must be an object",
+                                 "Provide an operation with kind.");
+      }
+      const json& operation = args["operation"];
+      std::string kind = operation.value("kind", std::string());
+      MtfMapEditOperation edit;
+      if (kind == "setCell") {
+        if (!operation.contains("x") || !operation.contains("y") ||
+            !operation.contains("value") || operation.contains("width") ||
+            operation.contains("height") || operation.contains("cells")) {
+          return validationOutcome(
+              "invalid_arguments",
+              "setCell requires x, y, and value and does not accept width, "
+              "height, or cells",
+              "Provide operation.x, operation.y, and operation.value.");
+        }
+        edit.kind = MtfMapEditKind::SetCell;
+        edit.hasX = edit.hasY = edit.hasValue = true;
+        edit.x = operation.value("x", 0);
+        edit.y = operation.value("y", 0);
+        edit.value = operation.value("value", 0);
+      } else if (kind == "fillRect") {
+        if (!operation.contains("x") || !operation.contains("y") ||
+            !operation.contains("width") || !operation.contains("height") ||
+            !operation.contains("value") || operation.contains("cells")) {
+          return validationOutcome(
+              "invalid_arguments",
+              "fillRect requires x, y, width, height, and value and does not "
+              "accept cells",
+              "Provide the rectangle origin, size, and supertile index.");
+        }
+        edit.kind = MtfMapEditKind::FillRect;
+        edit.hasX = edit.hasY = edit.hasWidth = edit.hasHeight =
+            edit.hasValue = true;
+        edit.x = operation.value("x", 0);
+        edit.y = operation.value("y", 0);
+        edit.width = operation.value("width", 0);
+        edit.height = operation.value("height", 0);
+        edit.value = operation.value("value", 0);
+      } else if (kind == "setCells") {
+        if (!operation.contains("cells") ||
+            !operation["cells"].is_array() || operation.contains("x") ||
+            operation.contains("y") || operation.contains("value") ||
+            operation.contains("width") || operation.contains("height")) {
+          return validationOutcome(
+              "invalid_arguments",
+              "setCells requires cells and does not accept x, y, value, "
+              "width, or height",
+              "Provide operation.cells with x, y, and value entries.");
+        }
+        edit.kind = MtfMapEditKind::SetCells;
+        for (std::size_t i = 0; i < operation["cells"].size(); i++) {
+          const json& cell = operation["cells"][i];
+          if (!cell.is_object() || !cell.contains("x") ||
+              !cell.contains("y") || !cell.contains("value")) {
+            return validationOutcome(
+                "invalid_arguments",
+                "each cell requires x, y, and value",
+                "Provide x, y, and value for each cell entry.");
+          }
+          edit.cells.push_back(MtfMapCellEdit(
+              cell.value("x", 0), cell.value("y", 0),
+              cell.value("value", 0)));
+        }
+      } else if (kind == "resize") {
+        if (!operation.contains("width") || !operation.contains("height") ||
+            operation.contains("x") || operation.contains("y") ||
+            operation.contains("value") || operation.contains("cells")) {
+          return validationOutcome(
+              "invalid_arguments",
+              "resize requires width and height and does not accept x, y, "
+              "value, or cells",
+              "Provide operation.width and operation.height.");
+        }
+        edit.kind = MtfMapEditKind::Resize;
+        edit.hasWidth = edit.hasHeight = true;
+        edit.width = operation.value("width", 0);
+        edit.height = operation.value("height", 0);
+      } else {
+        return validationOutcome("invalid_arguments",
+                                 "Unknown MTF map edit operation",
+                                 "Use setCell, fillRect, setCells, or resize.");
+      }
+      MtfMutationResult result;
+      WorkspaceError error;
+      if (!deps.mtfService->editMap(
+              args.value("path", std::string()), edit,
+              args.value("expectedRevision", std::string()), result, error)) {
+        return recoverableOutcome(error.code, error.message, error.hint);
+      }
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["path"] = result.path;
+      structured["revision"] = result.revision;
+      structured["mapWidth"] = result.mapWidth;
+      structured["mapHeight"] = result.mapHeight;
+      structured["indexByteSize"] = result.indexByteSize;
+      structured["tileWidth"] = result.tileWidth;
+      structured["tileHeight"] = result.tileHeight;
+      json sibling = json::object();
+      sibling["count"] = result.siblingSupertiles.count;
+      sibling["gridWidth"] = result.siblingSupertiles.gridWidth;
+      sibling["gridHeight"] = result.siblingSupertiles.gridHeight;
+      sibling["indexByteSize"] = result.siblingSupertiles.indexByteSize;
+      structured["siblingSupertiles"] = sibling;
+      structured["relatedFiles"] = mtfRelatedFilesToJson(result.relatedFiles);
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "MTF map updated";
       outcome.structuredContent = structured;
       return outcome;
     };

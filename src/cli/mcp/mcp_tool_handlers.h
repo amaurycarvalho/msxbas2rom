@@ -12,6 +12,7 @@ class KernelModuleLibrary;
 class McpToolRegistry;
 class MsxDebugCaptureService;
 class MsxMemoryReader;
+class MtfService;
 class ResourceContentSource;
 class RomWriter;
 class SnapshotStalenessChecker;
@@ -42,6 +43,7 @@ struct McpToolDependencies {
   std::shared_ptr<MsxDebugCaptureService> debugCaptureService;
   std::shared_ptr<MsxMemoryReader> memoryReader;
   std::shared_ptr<TinySpriteService> tinySpriteService;
+  std::shared_ptr<MtfService> mtfService;
 };
 
 class McpToolHandlers {

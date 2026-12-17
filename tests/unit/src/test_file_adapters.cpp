@@ -145,6 +145,33 @@ TEST_SUITE("File adapters") {
     CHECK(content == "10 A=3\r\n");
     CHECK(fs.writeTextAtomic(temp.file("missing/out.bas"), "x", error) ==
           false);
+
+    std::vector<unsigned char> binary;
+    binary.push_back(0x00);
+    binary.push_back(0xFF);
+    binary.push_back(0x7F);
+    REQUIRE(fs.writeBinaryAtomic(temp.file("asset.bin"), binary, error) ==
+            true);
+    std::vector<unsigned char> readBack;
+    REQUIRE(fs.readBinary(temp.file("asset.bin"), readBack, error) == true);
+    CHECK(readBack == binary);
+
+    std::vector<unsigned char> replacement;
+    replacement.push_back(0x10);
+    replacement.push_back(0x20);
+    REQUIRE(fs.writeBinaryAtomic(temp.file("asset.bin"), replacement,
+                                 error) == true);
+    REQUIRE(fs.readBinary(temp.file("asset.bin"), readBack, error) == true);
+    CHECK(readBack == replacement);
+
+    CHECK(fs.writeBinaryAtomic(temp.file("missing/out.bin"), binary, error) ==
+          false);
+
+    std::vector<std::string> entries;
+    REQUIRE(fs.listDirectory(temp.path(), entries, error) == true);
+    for (std::size_t i = 0; i < entries.size(); i++) {
+      CHECK(entries[i].find(".msxbas2rom_tmp_") != 0);
+    }
   }
 
   TEST_CASE("WorkspaceService edits real files preserving CRLF") {

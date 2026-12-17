@@ -21,6 +21,9 @@ class WorkspaceFileSystem {
   virtual bool writeTextAtomic(const std::string& path,
                                const std::string& content,
                                std::string& error) = 0;
+  virtual bool writeBinaryAtomic(const std::string& path,
+                                 const std::vector<unsigned char>& content,
+                                 std::string& error) = 0;
   virtual bool listDirectory(const std::string& path,
                              std::vector<std::string>& names,
                              std::string& error) = 0;

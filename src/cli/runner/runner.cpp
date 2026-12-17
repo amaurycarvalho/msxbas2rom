@@ -38,6 +38,7 @@
 #include "mcp_tool_registry.h"
 #include "msx_debug_capture_service.h"
 #include "msx_memory_reader.h"
+#include "mtf_service.h"
 #include "openmsx_capture_runner.h"
 #include "openmsx_launcher_config.h"
 #include "snapshot_staleness_checker.h"
@@ -100,6 +101,8 @@ int runCli(int argc, char* argv[]) {
         make_shared<WorkspaceService>(workspaceFs, workspaceResolver);
     auto tinySpriteService =
         make_shared<TinySpriteService>(workspaceFs, workspaceResolver);
+    auto mtfService =
+        make_shared<MtfService>(workspaceFs, workspaceResolver);
     auto searchService =
         make_shared<SourceSearchService>(workspaceFs, workspaceResolver);
     auto snapshotStore = make_shared<CompilationSnapshotStore>();
@@ -149,6 +152,7 @@ int runCli(int argc, char* argv[]) {
     dependencies.workspaceService = workspaceService;
     dependencies.searchService = searchService;
     dependencies.tinySpriteService = tinySpriteService;
+    dependencies.mtfService = mtfService;
     dependencies.snapshotStore = snapshotStore;
     dependencies.stalenessChecker = stalenessChecker;
     dependencies.optionsMapper = optionsMapper;

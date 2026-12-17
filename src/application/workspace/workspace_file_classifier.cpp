@@ -45,8 +45,10 @@ bool WorkspaceFileClassifier::isBinaryExtension(
     const std::string& extensionLower) {
   return extensionLower == ".akm" || extensionLower == ".akx" ||
          extensionLower == ".mtf" || extensionLower == ".bin" ||
-         extensionLower == ".dat" || extensionLower == ".pt3" ||
+         extensionLower == ".dat" ||          extensionLower == ".pt3" ||
          extensionLower == ".sc2" || extensionLower == ".sc4" ||
+         extensionLower == ".sc4pal" || extensionLower == ".sc4tiles" ||
+         extensionLower == ".sc4super" || extensionLower == ".sc4map" ||
          extensionLower == ".sc5" || extensionLower == ".sc6" ||
          extensionLower == ".sc7" || extensionLower == ".sc8";
 }

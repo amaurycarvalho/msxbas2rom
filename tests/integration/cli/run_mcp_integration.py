@@ -184,10 +184,19 @@ def run():
 
             tools = request(process, "tools/list", {}, 2)
             check("result" in tools, f"tools/list failed: {tools!r}")
-            tool_names = {tool["name"] for tool in tools["result"]["tools"]}
+            tool_list = tools["result"]["tools"]
+            tool_names = {tool["name"] for tool in tool_list}
+            check(len(tool_list) == 27,
+                  f"unexpected tool count: {len(tool_list)}")
             for expected in ("compile_program", "get_symbols", "get_line",
                              "set_line", "search_source", "get_tiny_sprite",
-                             "write_tiny_sprite", "edit_tiny_sprite"):
+                             "write_tiny_sprite", "edit_tiny_sprite",
+                             "get_mtf_palette", "write_mtf_palette",
+                             "edit_mtf_palette", "get_mtf_tileset",
+                             "write_mtf_tileset", "edit_mtf_tileset",
+                             "get_mtf_supertiles", "write_mtf_supertiles",
+                             "edit_mtf_supertiles", "get_mtf_map",
+                             "write_mtf_map", "edit_mtf_map"):
                 check(expected in tool_names,
                       f"tools/list missing {expected}: {sorted(tool_names)}")
 
@@ -465,6 +474,204 @@ def run():
                   sprite_resource.get("packedSize", 0) > 0 and
                   sprite_resource.get("unpackedSize", 0) > 0,
                   f"unexpected sprite resource entry: {sprite_resource!r}")
+
+            mtf_colors = [
+                {"r": i % 8, "g": (i + 1) % 8, "b": (i + 2) % 8}
+                for i in range(16)
+            ]
+            mtf_tile_row = [{"bits": "00000000", "fg": 0, "bg": 0}
+                            for _ in range(8)]
+            mtf_tile_row[0] = {"bits": "10100000", "fg": 1, "bg": 2}
+            mtf_tiles = []
+            for _ in range(2):
+                mtf_tiles.append({"rows": mtf_tile_row})
+
+            mtf_palette = call_tool(process, "write_mtf_palette", {
+                "path": "gfx.SC4Pal",
+                "colors": mtf_colors,
+            }, 40)
+            mtf_palette_structured = \
+                mtf_palette["result"]["structuredContent"]
+            check(mtf_palette_structured.get("ok") is True,
+                  f"write_mtf_palette failed: {mtf_palette!r}")
+            check(mtf_palette_structured.get("colorCount") == 16,
+                  f"unexpected palette metadata: {mtf_palette!r}")
+            mtf_palette_revision = mtf_palette_structured.get("revision", "")
+            check(bool(mtf_palette_revision),
+                  "write_mtf_palette omitted revision")
+            check((workspace / "gfx.SC4Pal").is_file() and
+                  (workspace / "gfx.SC4Pal").stat().st_size == 52,
+                  "write_mtf_palette did not write canonical 52 bytes")
+
+            mtf_tileset = call_tool(process, "write_mtf_tileset", {
+                "path": "gfx.SC4Tiles",
+                "tileCount": 2,
+                "tileLimit": 2,
+                "tiles": mtf_tiles,
+            }, 41)
+            mtf_tileset_structured = \
+                mtf_tileset["result"]["structuredContent"]
+            check(mtf_tileset_structured.get("ok") is True,
+                  f"write_mtf_tileset failed: {mtf_tileset!r}")
+
+            mtf_super = call_tool(process, "write_mtf_supertiles", {
+                "path": "gfx.SC4Super",
+                "count": 2,
+                "gridWidth": 1,
+                "gridHeight": 1,
+                "limit": 2,
+                "supertiles": [{"grid": [[0]]}, {"grid": [[1]]}],
+            }, 42)
+            mtf_super_structured = mtf_super["result"]["structuredContent"]
+            check(mtf_super_structured.get("ok") is True,
+                  f"write_mtf_supertiles failed: {mtf_super!r}")
+            check(mtf_super_structured.get("count") == 2,
+                  f"unexpected supertile metadata: {mtf_super!r}")
+
+            mtf_map = call_tool(process, "write_mtf_map", {
+                "path": "gfx.SC4Map",
+                "width": 2,
+                "height": 1,
+                "rows": [[0, 1]],
+            }, 43)
+            mtf_map_structured = mtf_map["result"]["structuredContent"]
+            check(mtf_map_structured.get("ok") is True,
+                  f"write_mtf_map failed: {mtf_map!r}")
+            check(mtf_map_structured.get("indexByteSize") == 1 and
+                  mtf_map_structured.get("siblingSupertiles", {}).get(
+                      "count") == 2,
+                  f"unexpected map metadata: {mtf_map!r}")
+
+            mtf_palette_read = call_tool(process, "get_mtf_palette",
+                                         {"path": "gfx.SC4Pal"}, 44)
+            mtf_palette_read_structured = \
+                mtf_palette_read["result"]["structuredContent"]
+            check(mtf_palette_read_structured.get("ok") is True and
+                  len(mtf_palette_read_structured.get("colors", [])) == 16,
+                  f"get_mtf_palette failed: {mtf_palette_read!r}")
+
+            mtf_palette_edit = call_tool(process, "edit_mtf_palette", {
+                "path": "gfx.SC4Pal",
+                "expectedRevision": mtf_palette_revision,
+                "operation": {
+                    "kind": "setColor",
+                    "index": 3,
+                    "color": {"r": 7, "g": 0, "b": 5},
+                },
+            }, 45)
+            mtf_palette_edit_structured = \
+                mtf_palette_edit["result"]["structuredContent"]
+            check(mtf_palette_edit_structured.get("ok") is True,
+                  f"edit_mtf_palette failed: {mtf_palette_edit!r}")
+            mtf_palette_revision = \
+                mtf_palette_edit_structured.get("revision", "")
+            check(bool(mtf_palette_revision),
+                  "edit_mtf_palette omitted revision")
+
+            mtf_tileset_read = call_tool(process, "get_mtf_tileset", {
+                "path": "gfx.SC4Tiles",
+                "tile": 0,
+            }, 46)
+            mtf_tileset_read_structured = \
+                mtf_tileset_read["result"]["structuredContent"]
+            check(mtf_tileset_read_structured.get("ok") is True and
+                  len(mtf_tileset_read_structured.get("tiles", [])) == 1 and
+                  mtf_tileset_read_structured["tiles"][0]["rows"][0].get(
+                      "bits") == "10100000",
+                  f"get_mtf_tileset failed: {mtf_tileset_read!r}")
+
+            mtf_super_read = call_tool(process, "get_mtf_supertiles", {
+                "path": "gfx.SC4Super",
+                "offset": 0,
+                "pageSize": 1,
+            }, 47)
+            mtf_super_read_structured = \
+                mtf_super_read["result"]["structuredContent"]
+            check(mtf_super_read_structured.get("ok") is True and
+                  mtf_super_read_structured.get("hasNext") is True and
+                  mtf_super_read_structured.get("nextOffset") == 1,
+                  f"get_mtf_supertiles failed: {mtf_super_read!r}")
+
+            mtf_map_read = call_tool(process, "get_mtf_map", {
+                "path": "gfx.SC4Map",
+                "x": 0,
+                "y": 0,
+                "width": 2,
+                "height": 1,
+            }, 48)
+            mtf_map_read_structured = \
+                mtf_map_read["result"]["structuredContent"]
+            check(mtf_map_read_structured.get("ok") is True and
+                  mtf_map_read_structured.get("rows") == [[0, 1]],
+                  f"get_mtf_map failed: {mtf_map_read!r}")
+
+            (workspace / "mtf_program.bas").write_text(
+                'FILE "gfx.SC4Pal"\n'
+                'FILE "gfx.SC4Tiles"\n'
+                'FILE "gfx.SC4Map"\n'
+                "10 SCREEN 2\n"
+                "20 CMD MTF 0\n"
+                "30 CMD MTF 1\n"
+                "40 CMD MTF 2\n"
+                "50 END\n",
+                encoding="utf-8",
+            )
+            mtf_compile = call_tool(process, "compile_program", {
+                "path": "mtf_program.bas",
+                "symbols": "none",
+            }, 49)
+            mtf_compile_structured = \
+                mtf_compile["result"]["structuredContent"]
+            check(mtf_compile_structured.get("ok") is True,
+                  f"compiling authored MTF program failed: {mtf_compile!r}")
+            mtf_compilation_id = mtf_compile_structured.get(
+                "compilationId", "")
+            check(bool(mtf_compilation_id),
+                  "MTF compile omitted compilationId")
+            check((workspace / "mtf_program.rom").is_file(),
+                  "MTF compile did not write a ROM")
+
+            mtf_debug = call_tool(process, "get_compilation_debug", {
+                "compilationId": mtf_compilation_id,
+                "pageSize": 1,
+            }, 50)
+            mtf_debug_structured = \
+                mtf_debug["result"]["structuredContent"]
+            check(mtf_debug_structured.get("ok") is True,
+                  f"get_compilation_debug for MTF failed: {mtf_debug!r}")
+            mtf_resources = mtf_debug_structured.get("resources", [])
+            check([entry.get("path") for entry in mtf_resources] ==
+                  ["gfx.SC4Pal", "gfx.SC4Tiles", "gfx.SC4Map"],
+                  f"unexpected MTF resource order: {mtf_debug!r}")
+            check([entry.get("index") for entry in mtf_resources] ==
+                  [0, 1, 2],
+                  f"unexpected MTF resource indices: {mtf_debug!r}")
+            check(all("SC4Super" not in entry.get("path", "")
+                      for entry in mtf_resources),
+                  f"sibling .SC4Super leaked into resources: {mtf_debug!r}")
+
+            mtf_palette_after_compile = call_tool(
+                process, "edit_mtf_palette", {
+                    "path": "gfx.SC4Pal",
+                    "expectedRevision": mtf_palette_revision,
+                    "operation": {
+                        "kind": "setColor",
+                        "index": 4,
+                        "color": {"r": 2, "g": 6, "b": 1},
+                    },
+                }, 51)
+            check(mtf_palette_after_compile["result"]["structuredContent"]
+                  .get("ok") is True,
+                  f"post-compile MTF edit failed: "
+                  f"{mtf_palette_after_compile!r}")
+
+            mtf_stale_debug = call_tool(process, "get_compilation_debug", {
+                "compilationId": mtf_compilation_id,
+            }, 52)
+            mtf_stale_structured = \
+                mtf_stale_debug["result"]["structuredContent"]
+            check(mtf_stale_structured.get("motivo") == "compilation_stale",
+                  f"expected MTF compilation stale: {mtf_stale_debug!r}")
 
             check_no_network_sockets(process.pid)
             check(source.read_text(encoding="utf-8").startswith(

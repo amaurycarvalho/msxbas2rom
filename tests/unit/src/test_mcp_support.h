@@ -24,6 +24,7 @@
 #include "mcp_tool_registry.h"
 #include "msx_debug_capture_service.h"
 #include "msx_memory_reader.h"
+#include "mtf_service.h"
 #include "snapshot_staleness_checker.h"
 #include "source_search_service.h"
 #include "test_support.h"
@@ -97,6 +98,7 @@ struct McpTestFixture {
   std::shared_ptr<WorkspacePathResolver> resolver;
   std::shared_ptr<WorkspaceService> workspaceService;
   std::shared_ptr<TinySpriteService> tinySpriteService;
+  std::shared_ptr<MtfService> mtfService;
   std::shared_ptr<SourceSearchService> searchService;
   std::shared_ptr<CompilationSnapshotStore> snapshotStore;
   std::shared_ptr<SnapshotStalenessChecker> stalenessChecker;
@@ -122,6 +124,7 @@ struct McpTestFixture {
     workspaceService = std::make_shared<WorkspaceService>(fs, resolver);
     tinySpriteService =
         std::make_shared<TinySpriteService>(fs, resolver);
+    mtfService = std::make_shared<MtfService>(fs, resolver);
     searchService = std::make_shared<SourceSearchService>(fs, resolver);
     snapshotStore = std::make_shared<CompilationSnapshotStore>();
     stalenessChecker =
@@ -145,6 +148,7 @@ struct McpTestFixture {
     deps.workspaceResolver = resolver;
     deps.workspaceService = workspaceService;
     deps.tinySpriteService = tinySpriteService;
+    deps.mtfService = mtfService;
     deps.searchService = searchService;
     deps.snapshotStore = snapshotStore;
     deps.stalenessChecker = stalenessChecker;

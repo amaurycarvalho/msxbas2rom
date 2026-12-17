@@ -38,6 +38,9 @@ class InMemoryWorkspaceFileSystem : public WorkspaceFileSystem {
                   std::string& error) override;
   bool writeTextAtomic(const std::string& path, const std::string& content,
                        std::string& error) override;
+  bool writeBinaryAtomic(const std::string& path,
+                         const std::vector<unsigned char>& content,
+                         std::string& error) override;
   bool listDirectory(const std::string& path, std::vector<std::string>& names,
                      std::string& error) override;
 };

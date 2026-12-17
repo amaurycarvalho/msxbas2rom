@@ -120,6 +120,22 @@ TEST_SUITE("Workspace file model") {
           WorkspaceFileKind::Binary);
     CHECK(WorkspaceFileClassifier::classifyPath("screen.sc4") ==
           WorkspaceFileKind::Binary);
+    CHECK(WorkspaceFileClassifier::classifyPath("screen.SC4Pal") ==
+          WorkspaceFileKind::Binary);
+    CHECK(WorkspaceFileClassifier::classifyPath("screen.SC4Tiles") ==
+          WorkspaceFileKind::Binary);
+    CHECK(WorkspaceFileClassifier::classifyPath("screen.SC4Super") ==
+          WorkspaceFileKind::Binary);
+    CHECK(WorkspaceFileClassifier::classifyPath("screen.SC4Map") ==
+          WorkspaceFileKind::Binary);
+    CHECK(WorkspaceFileClassifier::classifyPath("screen.sc4pal") ==
+          WorkspaceFileKind::Binary);
+    CHECK(WorkspaceFileClassifier::classifyPath("screen.sc4tiles") ==
+          WorkspaceFileKind::Binary);
+    CHECK(WorkspaceFileClassifier::classifyPath("screen.sc4super") ==
+          WorkspaceFileKind::Binary);
+    CHECK(WorkspaceFileClassifier::classifyPath("screen.sc4map") ==
+          WorkspaceFileKind::Binary);
     CHECK(WorkspaceFileClassifier::classifyPath("program.bas") ==
           WorkspaceFileKind::Text);
     CHECK(WorkspaceFileClassifier::classifyPath("sprites.spr") ==
@@ -130,6 +146,22 @@ TEST_SUITE("Workspace file model") {
           WorkspaceFileKind::Text);
     CHECK(WorkspaceFileClassifier::classify("unknown.txt", std::string("a\0b", 3), true) ==
           WorkspaceFileKind::Binary);
+  }
+
+  TEST_CASE("In-memory binary atomic writes preserve arbitrary bytes") {
+    WorkspaceFixture fixture;
+    std::vector<unsigned char> bytes;
+    bytes.push_back(0x00);
+    bytes.push_back(0xFF);
+    bytes.push_back(0x80);
+    std::string error;
+    REQUIRE(fixture.fs->writeBinaryAtomic("/ws/asset.bin", bytes, error) ==
+            true);
+    std::vector<unsigned char> readBack;
+    REQUIRE(fixture.fs->readBinary("/ws/asset.bin", readBack, error) == true);
+    CHECK(readBack == bytes);
+    CHECK(fixture.fs->writeBinaryAtomic("/ws/missing/asset.bin", bytes,
+                                        error) == false);
   }
 
   TEST_CASE("Content revisions change with content") {
