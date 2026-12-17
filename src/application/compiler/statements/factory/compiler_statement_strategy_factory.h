@@ -3,6 +3,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 #include "compiler_beep_statement_strategy.h"
 #include "compiler_bload_statement_strategy.h"
@@ -151,6 +152,7 @@ class CompilerStatementStrategyFactory {
  public:
   CompilerStatementStrategyFactory();
   ICompilerStatementStrategy* getByKeyword(const string& keyword);
+  vector<string> keywords() const;
   size_t size() const;
 };
 

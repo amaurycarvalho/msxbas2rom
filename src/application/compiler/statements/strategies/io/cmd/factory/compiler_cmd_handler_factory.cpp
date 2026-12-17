@@ -59,6 +59,17 @@ ICompilerCmdHandler* CompilerCmdHandlerFactory::getByKeyword(
   return it->second;
 }
 
+vector<string> CompilerCmdHandlerFactory::keywords() const {
+  vector<string> result;
+  result.reserve(handlers.size());
+  for (map<string, ICompilerCmdHandler*>::const_iterator it =
+           handlers.begin();
+       it != handlers.end(); ++it) {
+    result.push_back(it->first);
+  }
+  return result;
+}
+
 size_t CompilerCmdHandlerFactory::size() const {
   return handlers.size();
 }

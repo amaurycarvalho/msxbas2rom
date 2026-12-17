@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "call_statement_strategy.h"
 #include "cmd_statement_strategy.h"
@@ -70,6 +71,7 @@ class ParserStatementStrategyFactory {
   ~ParserStatementStrategyFactory();
 
   IParserStatementStrategy* getStrategyByKeyword(const string& keyword);
+  vector<string> keywords() const;
   size_t size() const;
 };
 

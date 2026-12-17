@@ -12,6 +12,7 @@
 
 #include "compilation_options_mapper.h"
 #include "compilation_snapshot_store.h"
+#include "compiler_reference_catalog.h"
 #include "debug_capture_store.h"
 #include "debug_capture_types.h"
 #include "in_memory_resource_content_source.h"
@@ -100,6 +101,7 @@ struct McpTestFixture {
   std::shared_ptr<TinySpriteService> tinySpriteService;
   std::shared_ptr<MtfService> mtfService;
   std::shared_ptr<SourceSearchService> searchService;
+  std::shared_ptr<CompilerReferenceCatalog> referenceCatalog;
   std::shared_ptr<CompilationSnapshotStore> snapshotStore;
   std::shared_ptr<SnapshotStalenessChecker> stalenessChecker;
   std::shared_ptr<CompilationOptionsMapper> optionsMapper;
@@ -126,6 +128,7 @@ struct McpTestFixture {
         std::make_shared<TinySpriteService>(fs, resolver);
     mtfService = std::make_shared<MtfService>(fs, resolver);
     searchService = std::make_shared<SourceSearchService>(fs, resolver);
+    referenceCatalog = std::make_shared<CompilerReferenceCatalog>();
     snapshotStore = std::make_shared<CompilationSnapshotStore>();
     stalenessChecker =
         std::make_shared<SnapshotStalenessChecker>(fs, resolver);
@@ -150,6 +153,7 @@ struct McpTestFixture {
     deps.tinySpriteService = tinySpriteService;
     deps.mtfService = mtfService;
     deps.searchService = searchService;
+    deps.referenceCatalog = referenceCatalog;
     deps.snapshotStore = snapshotStore;
     deps.stalenessChecker = stalenessChecker;
     deps.optionsMapper = optionsMapper;

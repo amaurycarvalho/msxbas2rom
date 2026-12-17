@@ -30,6 +30,7 @@
 
 #include "compilation_options_mapper.h"
 #include "compilation_snapshot_store.h"
+#include "compiler_reference_catalog.h"
 #include "debug_capture_store.h"
 #include "file_workspace_file_system.h"
 #include "mcp_dispatcher.h"
@@ -105,6 +106,7 @@ int runCli(int argc, char* argv[]) {
         make_shared<MtfService>(workspaceFs, workspaceResolver);
     auto searchService =
         make_shared<SourceSearchService>(workspaceFs, workspaceResolver);
+    auto referenceCatalog = make_shared<CompilerReferenceCatalog>();
     auto snapshotStore = make_shared<CompilationSnapshotStore>();
     auto stalenessChecker =
         make_shared<SnapshotStalenessChecker>(workspaceFs, workspaceResolver);
@@ -151,6 +153,7 @@ int runCli(int argc, char* argv[]) {
     dependencies.workspaceResolver = workspaceResolver;
     dependencies.workspaceService = workspaceService;
     dependencies.searchService = searchService;
+    dependencies.referenceCatalog = referenceCatalog;
     dependencies.tinySpriteService = tinySpriteService;
     dependencies.mtfService = mtfService;
     dependencies.snapshotStore = snapshotStore;

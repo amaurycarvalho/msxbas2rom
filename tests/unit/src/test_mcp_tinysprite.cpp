@@ -55,7 +55,7 @@ TEST_SUITE("MCP TinySprite tools") {
     json response = fixture.request("tools/list", json::object(), 1);
     REQUIRE(response.contains("result"));
     const json& tools = response["result"]["tools"];
-    CHECK(tools.size() == 27);
+    CHECK(tools.size() == 28);
 
     const json* getTool = findTool(tools, "get_tiny_sprite");
     REQUIRE(getTool != nullptr);

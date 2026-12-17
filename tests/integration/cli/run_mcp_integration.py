@@ -186,9 +186,10 @@ def run():
             check("result" in tools, f"tools/list failed: {tools!r}")
             tool_list = tools["result"]["tools"]
             tool_names = {tool["name"] for tool in tool_list}
-            check(len(tool_list) == 27,
+            check(len(tool_list) == 28,
                   f"unexpected tool count: {len(tool_list)}")
             for expected in ("compile_program", "get_symbols", "get_line",
+                             "get_compiler_reference",
                              "set_line", "search_source", "get_tiny_sprite",
                              "write_tiny_sprite", "edit_tiny_sprite",
                              "get_mtf_palette", "write_mtf_palette",
@@ -672,6 +673,56 @@ def run():
                 mtf_stale_debug["result"]["structuredContent"]
             check(mtf_stale_structured.get("motivo") == "compilation_stale",
                   f"expected MTF compilation stale: {mtf_stale_debug!r}")
+
+            reference_overview = call_tool(process, "get_compiler_reference",
+                                           {}, 53)
+            reference_overview_structured = \
+                reference_overview["result"]["structuredContent"]
+            check(reference_overview_structured.get("ok") is True,
+                  f"get_compiler_reference overview failed: "
+                  f"{reference_overview!r}")
+            check(reference_overview_structured.get("section") == "overview",
+                  f"unexpected reference overview section: "
+                  f"{reference_overview!r}")
+            check(len(reference_overview_structured.get(
+                      "availableSections", [])) == 8,
+                  f"unexpected reference sections: {reference_overview!r}")
+
+            reference_section = call_tool(
+                process, "get_compiler_reference",
+                {"section": "specialCommands"}, 54)
+            reference_section_structured = \
+                reference_section["result"]["structuredContent"]
+            check(reference_section_structured.get("ok") is True,
+                  f"get_compiler_reference section failed: "
+                  f"{reference_section!r}")
+            special_names = {entry.get("name") for entry in
+                             reference_section_structured.get("entries", [])}
+            check("MTF" in special_names and "RUNASM" in special_names,
+                  f"reference specialCommands incomplete: "
+                  f"{reference_section!r}")
+
+            reference_alias = call_tool(process, "get_compiler_reference",
+                                        {"name": "?"}, 55)
+            reference_alias_structured = \
+                reference_alias["result"]["structuredContent"]
+            check(reference_alias_structured.get("ok") is True,
+                  f"get_compiler_reference alias lookup failed: "
+                  f"{reference_alias!r}")
+            alias_entries = reference_alias_structured.get("entries", [])
+            check(len(alias_entries) == 1 and
+                  alias_entries[0].get("name") == "PRINT" and
+                  alias_entries[0].get("syntax", "").find("PRINT") >= 0,
+                  f"reference alias lookup mismatch: {reference_alias!r}")
+
+            reference_miss = call_tool(process, "get_compiler_reference",
+                                       {"name": "no_such_reference"}, 56)
+            reference_miss_structured = \
+                reference_miss["result"]["structuredContent"]
+            check(reference_miss_structured.get("ok") is False and
+                  reference_miss_structured.get("motivo") ==
+                  "reference_not_found",
+                  f"expected reference_not_found: {reference_miss!r}")
 
             check_no_network_sockets(process.pid)
             check(source.read_text(encoding="utf-8").startswith(

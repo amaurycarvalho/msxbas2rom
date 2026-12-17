@@ -12,6 +12,7 @@
 #include "compilation_snapshot.h"
 #include "compilation_snapshot_store.h"
 #include "compilation_use_case.h"
+#include "compiler_reference_catalog.h"
 #include "cursor_codec.h"
 #include "debug_capture_store.h"
 #include "debug_capture_types.h"
@@ -180,6 +181,28 @@ json artifactsToJson(
     result[it->first] = item;
   }
   return result;
+}
+
+json referenceStringsToJson(const std::vector<std::string>& values) {
+  json list = json::array();
+  for (std::size_t i = 0; i < values.size(); i++) {
+    list.push_back(values[i]);
+  }
+  return list;
+}
+
+json referenceEntryToJson(const CompilerReferenceEntry& entry) {
+  json item = json::object();
+  item["name"] = entry.name;
+  item["kind"] = entry.kind;
+  item["category"] = entry.category;
+  item["purpose"] = entry.purpose;
+  item["syntax"] = entry.syntax;
+  item["parameters"] = referenceStringsToJson(entry.parameters);
+  item["aliases"] = referenceStringsToJson(entry.aliases);
+  item["notes"] = referenceStringsToJson(entry.notes);
+  item["support"] = entry.support;
+  return item;
 }
 
 json recoverableContent(const std::string& code, const std::string& detail,
@@ -2857,6 +2880,128 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
       McpToolOutcome outcome;
       outcome.isError = false;
       outcome.message = "MTF map updated";
+      outcome.structuredContent = structured;
+      return outcome;
+    };
+    registry.add(tool);
+  }
+
+  {
+    json props = json::object();
+    props["section"] =
+        enumSchema({"overview", "msxBasic", "statements", "functions",
+                    "specialCommands", "dataTypes", "limitations", "formats"});
+    props["name"] = stringSchema(1);
+
+    McpToolDefinition tool;
+    tool.name = "get_compiler_reference";
+    tool.title = "Read the embedded compiler reference";
+    tool.description =
+        "Read a compact offline reference for MSX-BASIC and msxbas2rom "
+        "compiler syntax. Use section to browse supported statements, "
+        "functions, special CMD commands, data types, limitations, and ROM "
+        "or symbol formats, or name to look up a command/function/alias. "
+        "The catalog is embedded in the server and needs no workspace, files, "
+        "or network access.";
+    tool.inputSchema = toolInputSchema(props, {});
+    tool.readOnlyHint = true;
+    tool.destructiveHint = false;
+    tool.idempotentHint = true;
+    tool.openWorldHint = false;
+    tool.handler = [this](const json& args,
+                          const std::shared_ptr<CancellationToken>&)
+        -> McpToolOutcome {
+      if (!deps.referenceCatalog) {
+        return internalOutcome("Compiler reference catalog is not configured");
+      }
+
+      const bool hasSection = args.contains("section");
+      std::string sectionId = hasSection
+                                  ? args.value("section", std::string())
+                                  : std::string("overview");
+      const std::string name = args.value("name", std::string());
+
+      std::vector<CompilerReferenceEntry> matchedEntries;
+      std::string title;
+      std::string summary;
+      std::string content;
+      std::string resultSection = sectionId;
+
+      if (!name.empty()) {
+        matchedEntries = deps.referenceCatalog->findByName(
+            name, hasSection ? sectionId : std::string());
+        if (matchedEntries.empty()) {
+          return recoverableOutcome(
+              "reference_not_found",
+              "No compiler reference entry matches '" + name + "'" +
+                  (hasSection ? " in section '" + sectionId + "'" : "") + ".",
+              "Call get_compiler_reference without arguments to list sections "
+              "or use a canonical statement/function/CMD name or alias.");
+        }
+        if (!hasSection) {
+          resultSection = "lookup";
+          title = "Compiler reference lookup: " +
+                  normalizeCompilerReferenceName(name);
+        } else {
+          const CompilerReferenceSection* section =
+              deps.referenceCatalog->findSection(sectionId);
+          title = section ? section->title
+                          : "Compiler reference lookup: " +
+                                normalizeCompilerReferenceName(name);
+        }
+        summary = "Matching compiler reference entries for '" + name + "'.";
+      } else {
+        const CompilerReferenceSection* section =
+            deps.referenceCatalog->findSection(sectionId);
+        if (!section) {
+          return recoverableOutcome(
+              "reference_not_found",
+              "Compiler reference section '" + sectionId + "' was not found.",
+              "Use overview, msxBasic, statements, functions, "
+              "specialCommands, dataTypes, limitations, or formats.");
+        }
+        matchedEntries = section->entries;
+        title = section->title;
+        summary = section->summary;
+        content = section->content;
+      }
+
+      json entries = json::array();
+      for (std::size_t i = 0; i < matchedEntries.size(); i++) {
+        entries.push_back(referenceEntryToJson(matchedEntries[i]));
+      }
+
+      json availableSections = json::array();
+      const std::vector<CompilerReferenceSection>& sections =
+          deps.referenceCatalog->sections();
+      for (std::size_t i = 0; i < sections.size(); i++) {
+        json item = json::object();
+        item["id"] = sections[i].id;
+        item["title"] = sections[i].title;
+        item["entryCount"] = sections[i].entries.size();
+        availableSections.push_back(item);
+      }
+
+      json counts = json::object();
+      counts["statements"] =
+          deps.referenceCatalog->countByKind("statement");
+      counts["functions"] = deps.referenceCatalog->countByKind("function");
+      counts["specialCommands"] =
+          deps.referenceCatalog->countByKind("specialCommand");
+      counts["entries"] = deps.referenceCatalog->entries().size();
+
+      json structured = json::object();
+      structured["ok"] = true;
+      structured["section"] = resultSection;
+      structured["title"] = title;
+      structured["summary"] = summary;
+      if (!content.empty()) structured["content"] = content;
+      structured["entries"] = entries;
+      structured["availableSections"] = availableSections;
+      structured["counts"] = counts;
+      McpToolOutcome outcome;
+      outcome.isError = false;
+      outcome.message = "Compiler reference retrieved";
       outcome.structuredContent = structured;
       return outcome;
     };

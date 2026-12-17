@@ -4,6 +4,7 @@
 #include <memory>
 
 class CompilationOptionsMapper;
+class CompilerReferenceCatalog;
 class CompilationSnapshotStore;
 class DebugCaptureRunner;
 class DebugCaptureStore;
@@ -32,6 +33,7 @@ struct McpToolDependencies {
   std::shared_ptr<CompilationSnapshotStore> snapshotStore;
   std::shared_ptr<SnapshotStalenessChecker> stalenessChecker;
   std::shared_ptr<CompilationOptionsMapper> optionsMapper;
+  std::shared_ptr<CompilerReferenceCatalog> referenceCatalog;
   std::shared_ptr<SourceResolver> sourceResolver;
   std::shared_ptr<KernelImage> kernelImage;
   std::shared_ptr<ResourceContentSource> resourceContentSource;

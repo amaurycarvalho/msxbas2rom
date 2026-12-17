@@ -68,7 +68,9 @@ TEST_SUITE("MCP protocol") {
     std::vector<std::string> sorted = names;
     std::sort(sorted.begin(), sorted.end());
     CHECK(names == sorted);
-    CHECK(names.size() == 27);
+    CHECK(names.size() == 28);
+    CHECK(std::find(names.begin(), names.end(), "get_compiler_reference") !=
+          names.end());
     CHECK(std::find(names.begin(), names.end(), "get_tiny_sprite") !=
           names.end());
     CHECK(std::find(names.begin(), names.end(), "write_tiny_sprite") !=

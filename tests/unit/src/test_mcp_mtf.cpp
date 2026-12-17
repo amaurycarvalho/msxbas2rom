@@ -126,7 +126,7 @@ TEST_SUITE("MCP MTF tools") {
     json response = fixture.request("tools/list", json::object(), 1);
     REQUIRE(response.contains("result"));
     const json& tools = response["result"]["tools"];
-    CHECK(tools.size() == 27);
+    CHECK(tools.size() == 28);
     std::vector<std::string> names;
     for (std::size_t i = 0; i < tools.size(); i++) {
       names.push_back(tools[i].value("name", ""));

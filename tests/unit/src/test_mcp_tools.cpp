@@ -423,12 +423,12 @@ TEST_SUITE("MCP search tool") {
 
 
 TEST_SUITE("MCP tool inventory") {
-  TEST_CASE("Tool list contains all 27 registered tools") {
+  TEST_CASE("Tool list contains all 28 registered tools") {
     McpTestFixture fixture;
     json response = fixture.request("tools/list", json::object(), 100);
     REQUIRE(response.contains("result"));
     const json& tools = response["result"]["tools"];
-    CHECK(tools.size() == 27);
+    CHECK(tools.size() == 28);
     const char* expected[] = {
         "compile_program", "get_symbols", "get_compilation_debug",
         "get_line", "get_lines", "set_line", "insert_line", "delete_line",
@@ -438,8 +438,8 @@ TEST_SUITE("MCP tool inventory") {
         "edit_mtf_palette", "get_mtf_tileset", "write_mtf_tileset",
         "edit_mtf_tileset", "get_mtf_supertiles", "write_mtf_supertiles",
         "edit_mtf_supertiles", "get_mtf_map", "write_mtf_map",
-        "edit_mtf_map"};
-    for (std::size_t i = 0; i < 27; i++) {
+        "edit_mtf_map", "get_compiler_reference"};
+    for (std::size_t i = 0; i < 28; i++) {
       bool found = false;
       for (std::size_t j = 0; j < tools.size(); j++) {
         if (tools[j].value("name", "") == expected[i]) found = true;

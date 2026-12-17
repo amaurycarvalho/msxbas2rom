@@ -3,6 +3,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 #include "compiler_cmd_clip_handler.h"
 #include "compiler_cmd_clrkey_handler.h"
@@ -92,6 +93,7 @@ class CompilerCmdHandlerFactory {
  public:
   CompilerCmdHandlerFactory();
   ICompilerCmdHandler* getByKeyword(const string& keyword);
+  vector<string> keywords() const;
   size_t size() const;
 };
 

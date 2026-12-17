@@ -51,7 +51,8 @@ New contributors should start with [Architecture and Developer Guide](doc/misc/a
 Project specifications, requirements, and architectural decisions are maintained under `openspec/`:
 
 - `openspec/specs/<capability>/spec.md` — capability specifications;
-- `openspec/changes/` — active and archived changes with proposal, design, and task artifacts.
+- `openspec/changes/` — active and archived changes with proposal, design, and task artifacts;
+- [Embedded MCP Server Guide](doc/misc/mcp-server.md) — how to configure and activate the embedded MCP server manually or by instructing a coding agent, plus the complete tool catalog and technical details.
 
 #### 3️⃣ [Inner Source](https://en.wikipedia.org/wiki/Inner_source) Principles in Action
 
@@ -176,6 +177,12 @@ And run integration testing as well:
 
 ```bash
 make test-integration
+```
+
+A good general test is:
+
+```bash
+make lint test test-architecture test-kernel test-integration test-emulator test-regression
 ```
 
 You can also run a mutation testing (`bear`, `clang` and `mull` are required):
