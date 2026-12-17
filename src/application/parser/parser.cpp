@@ -14,6 +14,7 @@
 #include "action_node.h"
 #include "assignment_evaluator.h"
 #include "build_options.h"
+#include "cancellation_token.h"
 #include "expression_evaluator.h"
 #include "lexer.h"
 #include "lexer_line_evaluator.h"
@@ -41,6 +42,8 @@ bool Parser::evaluate(shared_ptr<Lexer> lexer) {
 
   ctx->getLineEval()->setSourceResolver(lexer->getSourceResolver());
 
+  ctx->getCurrentFile() =
+      ctx->getOpts() ? ctx->getOpts()->inputFilename : string();
   ctx->getLogger()->setFile(ctx->getOpts()->inputFilename);
 
   ctx->getLogger()->debug("Displaying syntactic analysis:");
@@ -49,6 +52,10 @@ bool Parser::evaluate(shared_ptr<Lexer> lexer) {
   ctx->getLineNumber() = 0;
 
   for (auto& lexerLine : lexer->lines) {
+    if (cancellationToken && cancellationToken->isCancelled()) {
+      ctx->getLogger()->error("Compilation cancelled");
+      return false;
+    }
     ctx->getLogger()->setLineNumber(++ctx->getLineNumber());
     if (lexerLine) {
       if (lexerLine->getLexemeCount() > 0) {
@@ -140,6 +147,10 @@ bool Parser::getHasFileSupport() const {
 
 int Parser::getResourceCount() const {
   return ctx->getResourceCount();
+}
+
+void Parser::setCancellationToken(shared_ptr<CancellationToken> token) {
+  cancellationToken = token;
 }
 
 shared_ptr<Lexer> Parser::getLexer() const {

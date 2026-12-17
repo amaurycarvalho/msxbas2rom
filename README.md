@@ -40,6 +40,12 @@ msxbas2rom
 
 See more on the [Getting Started](https://github.com/amaurycarvalho/msxbas2rom/wiki/Gettingstarted) project wiki page.
 
+### 🤖 EMBEDDED MCP SERVER
+
+MSXBAS2ROM includes an embedded MCP server over stdio to help AI coding agents understand and use the compiler, including an offline compiler reference. It can be activated manually with `msxbas2rom --mcp --workspace /path/to/project` or automatically by instructing an agent to configure and activate it.
+
+See the [Embedded MCP Server Guide](doc/misc/mcp-server.md) for manual and agent-guided setup, the complete tool catalog, protocol/workspace details, openMSX configuration, and troubleshooting.
+
 ### 📚 VERSION HISTORY AND REFERENCE GUIDE
 
 See the current version with command line below:

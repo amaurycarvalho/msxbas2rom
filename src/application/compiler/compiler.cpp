@@ -16,6 +16,7 @@
 #include "compiler.h"
 
 #include "build_options.h"
+#include "cancellation_token.h"
 #include "code_node.h"
 #include "compiler_code_helper.h"
 #include "compiler_code_optimizer.h"
@@ -36,6 +37,7 @@
 
 #include "logger.h"
 #include "parser.h"
+#include "resource_manager.h"
 #include "resources.h"
 #include "symbol_export_context.h"
 #include "symbol_manager.h"
@@ -132,6 +134,10 @@ shared_ptr<KernelImage> Compiler::getKernelImage() const {
   return context->getKernelImage();
 }
 
+void Compiler::setCancellationToken(shared_ptr<CancellationToken> token) {
+  cancellationToken = token;
+}
+
 bool Compiler::isCompiled() const {
   return context->getCompiled();
 }
@@ -145,6 +151,13 @@ bool Compiler::build(shared_ptr<Parser> parser) {
   unsigned int i, t;
   string compiledCodeInfo;
 
+  if (cancellationToken && cancellationToken->isCancelled()) {
+    context->getLogger()->error("Compilation cancelled");
+    return false;
+  }
+  if (context->getResourceManager()) {
+    context->getResourceManager()->setCancellationToken(cancellationToken);
+  }
   context->getParser() = parser;
   context->getOpts() = parser->getOpts();
 
@@ -195,6 +208,11 @@ bool Compiler::build(shared_ptr<Parser> parser) {
   compiledCodeInfo = "";
 
   for (i = 0; i < t; i++) {
+    if (cancellationToken && cancellationToken->isCancelled()) {
+      context->getLogger()->error("Compilation cancelled");
+      context->getCompiled() = false;
+      return false;
+    }
     tag = parser->getTags()[i];
 
     if (tag) {

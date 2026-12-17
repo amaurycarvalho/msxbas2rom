@@ -27,6 +27,28 @@ proc msx_debug_bool {value default} {
   }
 }
 
+proc msx_debug_write_metadata_file {path trigger emulated_time machine ram_size vram_start vram_size vram_physical_size screenshot screenshot_mode screenshot_bytes cpu_regs_size} {
+  if {$path eq ""} {
+    return
+  }
+  set fh [open $path w]
+  puts $fh "trigger=$trigger"
+  puts $fh "emulated_time=$emulated_time"
+  puts $fh "machine=$machine"
+  puts $fh "ram_size=$ram_size"
+  puts $fh "ram_bytes=$ram_size"
+  puts $fh "vram_start=$vram_start"
+  puts $fh "vram_size=$vram_size"
+  puts $fh "vram_bytes=$vram_size"
+  puts $fh "vram_physical_size=$vram_physical_size"
+  puts $fh "screenshot=$screenshot"
+  puts $fh "screenshot_mode=$screenshot_mode"
+  puts $fh "screenshot_bytes=$screenshot_bytes"
+  puts $fh "cpu_regs=[expr {$cpu_regs_size > 0 ? 1 : 0}]"
+  puts $fh "cpu_regs_bytes=$cpu_regs_size"
+  close $fh
+}
+
 proc msx_debug_capture {trigger} {
   global msxDebugRomPath msxDebugScreenshotMode msxDebugCaptureDone
   global msxDebugVram msxDebugVramStart msxDebugVramLength
@@ -75,9 +97,12 @@ proc msx_debug_capture {trigger} {
   close $fh
 
   set vram_mode [msx_debug_user_setting msxDebugVram ""]
+  set vram_start 0
   set vram_size 0
+  set vram_physical_size 0
   if {$vram_mode ne "" && [msx_debug_bool $vram_mode 0]} {
     set physical_size [debug size "physical VRAM"]
+    set vram_physical_size $physical_size
     set vram_start 0
     set vram_length $physical_size
 
@@ -143,6 +168,36 @@ proc msx_debug_capture {trigger} {
     puts "Screenshot: $screen_file"
   }
 
+  set cpu_regs_size 0
+  set cpu_regs_enabled [msx_debug_bool [msx_debug_user_setting msxDebugCpuRegs 0] 0]
+  if {$cpu_regs_enabled} {
+    if {[catch {debug read_block "CPU regs" 0 26} cpu_data]} {
+      puts stderr "ERROR: unable to read CPU regs: $cpu_data"
+      return -code error $cpu_data
+    }
+    if {[string length $cpu_data] != 26} {
+      set msg "ERROR: expected 26 CPU register bytes, got [string length $cpu_data]"
+      puts stderr $msg
+      return -code error $msg
+    }
+    set cpu_file [file join $output_dir "${base_name}.cpu-regs.bin"]
+    set cf [open $cpu_file wb]
+    fconfigure $cf -translation binary -encoding binary
+    puts -nonewline $cf $cpu_data
+    close $cf
+    set cpu_regs_size 26
+    puts "CPU regs output: $cpu_file"
+  }
+
+  set emulated_time [machine_info time]
+  set machine_name [msx_debug_user_setting msxDebugMachine ""]
+  set screenshot_bytes 0
+  if {$screenshot_enabled && [file exists $screen_file]} {
+    set screenshot_bytes [file size $screen_file]
+  }
+  set metadata_file [msx_debug_user_setting msxDebugMetadataFile ""]
+  msx_debug_write_metadata_file $metadata_file $trigger $emulated_time $machine_name $ram_size $vram_start $vram_size $vram_physical_size [expr {$screenshot_enabled ? 1 : 0}] $msxDebugScreenshotMode $screenshot_bytes $cpu_regs_size
+
   set meta_file [file join $output_dir "${base_name}.capture.txt"]
   set wants_meta 0
   foreach setting {msxDebugVram msxDebugBreakpoints msxDebugInput} {
@@ -151,14 +206,7 @@ proc msx_debug_capture {trigger} {
     }
   }
   if {$wants_meta} {
-    set mf [open $meta_file w]
-    puts $mf "trigger=$trigger"
-    puts $mf "emulated_time=[machine_info time]"
-    puts $mf "machine=[msx_debug_user_setting msxDebugMachine ""]"
-    puts $mf "ram_size=$ram_size"
-    puts $mf "vram_size=$vram_size"
-    puts $mf "screenshot=[expr {$screenshot_enabled ? 1 : 0}]"
-    close $mf
+    msx_debug_write_metadata_file $meta_file $trigger $emulated_time $machine_name $ram_size $vram_start $vram_size $vram_physical_size [expr {$screenshot_enabled ? 1 : 0}] $msxDebugScreenshotMode $screenshot_bytes $cpu_regs_size
   }
 
   puts "Capture completed."
@@ -172,6 +220,7 @@ proc msx_debug_capture {trigger} {
     msxDebugRomPath msxDebugDelay msxDebugScreenshotMode msxDebugScreenshot
     msxDebugVram msxDebugVramStart msxDebugVramLength msxDebugInput
     msxDebugXtstHelper msxDebugMachine msxDebugBreakpoints
+    msxDebugCpuRegs msxDebugMetadataFile
   } {
     catch {user_setting destroy $setting}
   }

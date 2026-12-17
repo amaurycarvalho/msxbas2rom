@@ -24,6 +24,10 @@ class ResourceContentSource {
   virtual bool readText(const std::string& filename, std::string& content,
                         std::string& error) = 0;
   virtual bool exists(const std::string& filename) const = 0;
+  virtual void setReferencingFile(const std::string& file) { (void)file; }
+  virtual std::string resourcePath(const std::string& filename) const {
+    return filename;
+  }
 };
 
 #endif  // RESOURCE_CONTENT_SOURCE_H_INCLUDED

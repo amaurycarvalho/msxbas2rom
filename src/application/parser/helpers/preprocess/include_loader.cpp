@@ -6,7 +6,9 @@
 
 #include "include_loader.h"
 
+#include "build_options.h"
 #include "lexer_line_evaluator.h"
+#include "parser_context.h"
 #include "parser_line_evaluator.h"
 #include "source_document.h"
 #include "source_resolver.h"
@@ -49,8 +51,23 @@ bool IncludeLoader::load(const string& filename,
    * original source.
    */
 
-  if (!sourceResolver || !sourceResolver->resolve(filename, document)) {
+  string previousFile;
+  if (lineEvaluator && lineEvaluator->getContext()) {
+    previousFile = lineEvaluator->getContext()->getCurrentFile();
+  }
+  string referencingFile = previousFile;
+  if (referencingFile.empty() && lineEvaluator &&
+      lineEvaluator->getContext() && lineEvaluator->getContext()->getOpts()) {
+    referencingFile = lineEvaluator->getContext()->getOpts()->inputFilename;
+  }
+
+  if (!sourceResolver ||
+      !sourceResolver->resolveFrom(referencingFile, filename, document)) {
     return false;
+  }
+
+  if (lineEvaluator && lineEvaluator->getContext()) {
+    lineEvaluator->getContext()->getCurrentFile() = document.logicalName;
   }
 
   bool result = true;
@@ -70,5 +87,8 @@ bool IncludeLoader::load(const string& filename,
   }
 
   lexerLine->lineText = originalLineText;
+  if (lineEvaluator && lineEvaluator->getContext()) {
+    lineEvaluator->getContext()->getCurrentFile() = previousFile;
+  }
   return result;
 }

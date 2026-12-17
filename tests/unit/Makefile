@@ -3,7 +3,7 @@
 # by Amaury Carvalho (2025)                                                    #
 #------------------------------------------------------------------------------#
 
-.PHONY: all clean setup build build-init run sanitize coverage
+.PHONY: all clean setup build build-init run run-in-process sanitize coverage
 
 CC = gcc
 CXX = g++
@@ -12,6 +12,9 @@ LD = g++
 WINDRES = windres
 
 SRC_ROOT = ../../src
+DEBUG_ASSET_SOURCE_DIR = ../../.opencode/skills/msx-memory-debug-skill/scripts
+DEBUG_ASSET_SOURCES = $(DEBUG_ASSET_SOURCE_DIR)/msx-memory-capture.tcl $(DEBUG_ASSET_SOURCE_DIR)/msx-memory-capture-procs.tcl $(DEBUG_ASSET_SOURCE_DIR)/xtest_key.py
+GENERATED_DEBUG_ASSETS = $(SRC_ROOT)/infrastructure/emulator/embedded_debug_assets.h
 TEST_SRC = ./src
 INC = $(shell find $(SRC_ROOT) -type f \( -name "*.h" -o -name "*.hpp" \) -exec dirname {} + | uniq | sort)
 CPPFLAGS = -I. $(foreach dir,$(INC),-I$(dir))
@@ -48,13 +51,15 @@ ifeq ($(OS),Windows_NT)
 else
  UNAME_S := $(shell uname -s)
  ifeq ($(UNAME_S),Linux)
-   OSFLAG += -D LINUX
+   OSFLAG += -D LINUX -pthread
+   LDFLAGS += -pthread
  endif
  ifeq ($(UNAME_S),Darwin)
-   OSFLAG += -D MacOS
+   OSFLAG += -D MacOS -pthread
    ifneq ($(SANITIZE),1)
      LDFLAGS =
    endif
+   LDFLAGS += -pthread
  endif
 endif
 
@@ -64,6 +69,11 @@ all:
 run: build
 	@echo "🧭 Running unit tests..."
 	@$(SANITIZER_ENV) $(TEST_BIN)
+	@echo "✅ Unit testing finished"
+
+run-in-process: build
+	@echo "🧭 Running unit tests in-process..."
+	@$(SANITIZER_ENV) $(TEST_BIN) --in-process
 	@echo "✅ Unit testing finished"
 
 sanitize:
@@ -84,7 +94,13 @@ setup:
 	@mkdir -p $(BIN)
 
 coverage: run
-	@gcovr --root . --filter "$(SRC_ROOT)/" --filter "$(TEST_SRC)/" --exclude ".*doctest\.h$$" --json-summary=coverage-summary.json --json-summary-pretty --print-summary --fail-under-line 84
+	@gcovr --root . --filter "$(SRC_ROOT)/" --filter "$(TEST_SRC)/" --exclude ".*doctest\.h$$" --exclude ".*third_party/.*" --json-summary=coverage-summary.json --json-summary-pretty --print-summary --fail-under-line 84
+
+$(GENERATED_DEBUG_ASSETS): $(DEBUG_ASSET_SOURCES) ../../scripts/embed_debug_assets.py
+	@echo "📦 Generating embedded debug assets..."
+	@python3 ../../scripts/embed_debug_assets.py --source-dir $(DEBUG_ASSET_SOURCE_DIR) --output $@
+
+$(OBJ)/src_infrastructure/emulator/openmsx_capture_runner.o: $(GENERATED_DEBUG_ASSETS)
 
 $(OBJ)/src_%.o: $(SRC_ROOT)/%.cpp | setup
 	@echo "📦 Compiling source module $<..."

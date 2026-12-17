@@ -9,7 +9,9 @@
 
 #include "build_path_policy.h"
 #include "lexeme.h"
+#include "resource_content_source.h"
 #include "resources.h"
+#include "tag_node.h"
 
 void CompilerBloadStatementStrategy::cmd_bload(
     shared_ptr<CompilerContext> context) {
@@ -42,7 +44,15 @@ void CompilerBloadStatementStrategy::cmd_bload(
 
             resource_number = context->getResourceManager()->resources.size();
             lexeme->name = "FILE";
-            context->getResourceManager()->addFile(filename, opts.inputPath);
+            {
+              string sourceFile =
+                  context->getCurrentTag() ? context->getCurrentTag()->sourceFile : "";
+              if (context->getResourceManager()->contentSource) {
+                context->getResourceManager()->contentSource->setReferencingFile(
+                    sourceFile);
+              }
+              context->getResourceManager()->addFile(filename, opts.inputPath);
+            }
 
             // execute a resource screen load
 

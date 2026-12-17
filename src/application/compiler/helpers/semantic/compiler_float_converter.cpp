@@ -44,6 +44,8 @@ void CompilerFloatConverter::float2FloatLib(float value, int* words) {
 }
 
 int CompilerFloatConverter::str2FloatLib(string text) {
+  auto context = contextRef.lock();
+  if (!context) return 0;
   int words[4];
   float value;
   try {
@@ -148,6 +150,6 @@ int CompilerFloatConverter::getUsingFormat(string text) {
 
 CompilerFloatConverter::CompilerFloatConverter(
     shared_ptr<CompilerContext> context)
-    : context(context) {}
+    : contextRef(context) {}
 
 CompilerFloatConverter::~CompilerFloatConverter() = default;

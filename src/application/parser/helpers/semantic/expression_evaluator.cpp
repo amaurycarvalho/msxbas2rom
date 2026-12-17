@@ -16,11 +16,13 @@
 #include "parser_context.h"
 
 ExpressionEvaluator::ExpressionEvaluator(shared_ptr<ParserContext> context)
-    : ctx(context) {}
+    : contextRef(context) {}
 
 ExpressionEvaluator::~ExpressionEvaluator() = default;
 
 bool ExpressionEvaluator::evaluate(shared_ptr<LexerLineContext> expression) {
+  auto ctx = contextRef.lock();
+  if (!ctx) return false;
   shared_ptr<ActionNode> actionSaved = ctx->getActionRoot();
   unsigned int actionCount = ctx->getActionStack().size();
 
@@ -40,14 +42,16 @@ bool ExpressionEvaluator::evaluate(shared_ptr<LexerLineContext> expression) {
 }
 
 shared_ptr<ParserContext> ExpressionEvaluator::getContext() {
-  return ctx;
+  return contextRef.lock();
 }
 
 void ExpressionEvaluator::setContext(shared_ptr<ParserContext> context) {
-  this->ctx = context;
+  contextRef = context;
 }
 
 bool ExpressionEvaluator::push(shared_ptr<LexerLineContext> expression) {
+  auto ctx = contextRef.lock();
+  if (!ctx) return false;
   stack<shared_ptr<Lexeme>> operatorStack;
   shared_ptr<Lexeme> lexeme, next_lexeme, check_lexeme;
   shared_ptr<LexerLineContext> functionLexemes =
@@ -287,6 +291,8 @@ bool ExpressionEvaluator::push(shared_ptr<LexerLineContext> expression) {
 }
 
 void ExpressionEvaluator::pop(int precedence) {
+  auto ctx = contextRef.lock();
+  if (!ctx) return;
   shared_ptr<Lexeme> lexeme;
   int k;
 

@@ -16,6 +16,7 @@
 class Parser;
 class Logger;
 class ResourceContentSource;
+class CancellationToken;
 
 using namespace std;
 
@@ -26,10 +27,12 @@ using namespace std;
 class ResourceManager {
  public:
   vector<std::shared_ptr<ResourceReader>> resources;
+  vector<string> resourcePaths;
   vector<vector<unsigned char>> pages;
 
   shared_ptr<Logger> logger;
   shared_ptr<ResourceContentSource> contentSource;
+  shared_ptr<CancellationToken> cancellationToken;
   ResourceFactory resourceFactory;
 
   int resourcesPackedSize;
@@ -85,6 +88,7 @@ class ResourceManager {
    * Resources data starts immediatelly following resource table.
    */
   bool buildMap(int startSegment, int startAddress);
+  void setCancellationToken(shared_ptr<CancellationToken> token);
 
   /***
    * @brief print resources names

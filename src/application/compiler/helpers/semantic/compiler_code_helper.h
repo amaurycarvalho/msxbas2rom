@@ -15,7 +15,7 @@ using namespace std;
 
 class CompilerCodeHelper {
  private:
-  shared_ptr<CompilerContext> context;
+  weak_ptr<CompilerContext> contextRef;
 
  public:
   bool addCheckTraps();

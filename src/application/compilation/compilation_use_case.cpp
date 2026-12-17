@@ -12,11 +12,19 @@
 
 #include "build_options.h"
 #include "build_options_resolver.h"
+#include "cancellation_token.h"
+#include "code_node.h"
+#include "compilation_dependency_recorder.h"
+#include "lexeme.h"
 #include "compiler.h"
 #include "kernel_image.h"
 #include "kernel_module_library.h"
 #include "lexer.h"
 #include "logger.h"
+#include "resource_content_source.h"
+#include "resource_manager.h"
+#include "source_revision.h"
+#include "symbol_export_context.h"
 #include "parser.h"
 #include "resource_content_source.h"
 #include "resource_manager.h"
@@ -29,6 +37,205 @@
 #include "z80.h"
 
 using namespace std;
+
+
+static string severityName(Logger::LogLevel level) {
+  switch (level) {
+    case Logger::LogLevel::INFO:
+      return "info";
+    case Logger::LogLevel::WARNING:
+      return "warning";
+    case Logger::LogLevel::DEBUG:
+      return "debug";
+    case Logger::LogLevel::ERR:
+      return "error";
+  }
+  return "info";
+}
+
+static string lexemeTypeName(const shared_ptr<Lexeme>& lexeme) {
+  if (!lexeme) return "";
+  return lexeme->getSubTypeName();
+}
+
+static void populateDiagnosticEntries(CompilationResult& result) {
+  result.diagnosticEntries.clear();
+  if (!result.diagnostics) return;
+  vector<Logger::LogEntry>& entries = result.diagnostics->getAll();
+  for (std::size_t i = 0; i < entries.size(); i++) {
+    CompilationDiagnosticEntry item;
+    item.severity = severityName(entries[i].severity);
+    item.message = entries[i].message;
+    item.file = entries[i].file;
+    item.line = entries[i].line;
+    item.column = entries[i].column;
+    item.code = entries[i].code;
+    result.diagnosticEntries.push_back(item);
+  }
+  result.diagnosticsText = result.diagnostics->trace().toString();
+}
+
+static void populateSymbols(CompilationResult& result,
+                            shared_ptr<Compiler> compiler) {
+  result.symbols.clear();
+  if (!compiler) return;
+  shared_ptr<SymbolManager> manager = compiler->getSymbolManager();
+  if (!manager || !manager->context) return;
+  shared_ptr<SymbolExportContext> context = manager->context;
+
+  for (std::size_t i = 0; i < context->kernelSymbolAddresses.size(); i++) {
+    if (context->kernelSymbolAddresses[i].size() < 3) continue;
+    CompilationSymbol symbol;
+    symbol.name = context->kernelSymbolAddresses[i][0];
+    symbol.kind = "kernel";
+    symbol.type = context->kernelSymbolAddresses[i][2];
+    symbol.address =
+        stoi(context->kernelSymbolAddresses[i][1], nullptr, 16);
+    symbol.segment = 0;
+    symbol.size = 0;
+    symbol.isCode =
+        symbol.type.find("jump") != string::npos ||
+        symbol.type.find("code") != string::npos;
+    symbol.sourceLine = 0;
+    result.symbols.push_back(symbol);
+  }
+
+  for (std::size_t i = 0; i < context->codeList.size(); i++) {
+    shared_ptr<CodeNode> item = context->codeList[i];
+    if (!item || !item->debug) continue;
+    CompilationSymbol symbol;
+    symbol.name = item->name;
+    if (item->is_code) {
+      symbol.kind = "code";
+    } else if (item->name.compare(0, 4, "LIT_") == 0) {
+      symbol.kind = "literal";
+    } else {
+      symbol.kind = "data";
+    }
+    symbol.type = lexemeTypeName(item->lexeme);
+    symbol.address = (item->segm << 16) | item->addr_within_segm;
+    symbol.segment = item->segm;
+    symbol.size = item->length;
+    symbol.isCode = item->is_code;
+    symbol.sourceLine = item->lineNumber;
+    result.symbols.push_back(symbol);
+  }
+
+  for (std::size_t i = 0; i < context->dataList.size(); i++) {
+    shared_ptr<CodeNode> item = context->dataList[i];
+    if (!item || !item->debug) continue;
+    CompilationSymbol symbol;
+    symbol.name = item->name;
+    symbol.kind = "variable";
+    symbol.type = lexemeTypeName(item->lexeme);
+    symbol.address = (item->segm << 16) | item->addr_within_segm;
+    symbol.segment = item->segm;
+    symbol.size = item->length;
+    symbol.isCode = false;
+    symbol.sourceLine = item->lineNumber;
+    result.symbols.push_back(symbol);
+  }
+}
+
+static void populateStatistics(CompilationResult& result,
+                               shared_ptr<Compiler> compiler,
+                               shared_ptr<Rom> rom, bool megaROM) {
+  if (!compiler || !rom) return;
+  CompilationStatistics stats;
+  stats.codeSize = compiler->getCodeSize();
+  stats.ramSize = compiler->getRamSize();
+  stats.ramUsagePercent = compiler->getRamMemoryPerc();
+  stats.romSize = rom->romSize;
+  stats.romCodeSize = rom->codeSize;
+  stats.romResourcesSize = rom->resourcesSize;
+  stats.codeShare = rom->codeShare;
+  stats.resourcesShare = rom->resourcesShare;
+  stats.kernelShare = rom->kernelShare;
+  shared_ptr<ResourceManager> resources = compiler->getResourceManager();
+  if (resources) {
+    stats.resourceCount = static_cast<int>(resources->resources.size());
+    stats.resourcesPackedSize = resources->resourcesPackedSize;
+    stats.resourcesUnpackedSize = resources->resourcesUnpackedSize;
+    stats.packedRate = resources->packedRate;
+  }
+  stats.hasFont = compiler->getFont();
+  stats.hasAkm = compiler->getAkm();
+  stats.hasTinySprite = compiler->getHasTinySprite();
+  stats.megaROM = megaROM;
+  stats.pt3 = compiler->getPt3();
+  shared_ptr<Parser> parser = compiler->getParser();
+  stats.fileSupport = parser ? parser->getHasFileSupport() : false;
+  shared_ptr<RomArtifact> artifact = rom->getArtifact();
+  if (artifact) {
+    stats.resourceMapSegment = artifact->resourceMapSegment;
+    stats.resourceMapAddress = artifact->resourceMapAddress;
+  }
+  result.statistics = stats;
+  result.hasStatistics = true;
+}
+
+static void populateResourceEntries(CompilationResult& result,
+                                    shared_ptr<Compiler> compiler) {
+  result.resources.clear();
+  if (!compiler) return;
+  shared_ptr<ResourceManager> manager = compiler->getResourceManager();
+  if (!manager) return;
+  for (std::size_t i = 0; i < manager->resources.size(); i++) {
+    shared_ptr<ResourceReader> reader = manager->resources[i];
+    if (!reader) continue;
+    CompilationResourceEntry entry;
+    entry.index = static_cast<int>(i);
+    entry.path = i < manager->resourcePaths.size()
+                     ? manager->resourcePaths[i]
+                     : reader->getFilename();
+    entry.packed = reader->isPacked;
+    entry.packedSize = reader->packedSize;
+    entry.unpackedSize = reader->unpackedSize;
+    result.resources.push_back(entry);
+  }
+}
+
+static void populateArtifactMetadata(CompilationResult& result,
+                                     shared_ptr<Compiler> compiler,
+                                     shared_ptr<Rom> rom,
+                                     const shared_ptr<BuildOptions>& opts) {
+  if (!rom || !opts) return;
+  shared_ptr<RomArtifact> artifact = rom->getArtifact();
+  if (!artifact) return;
+  CompilationArtifactMetadata metadata;
+  metadata.filename = opts->outputFilename;
+  metadata.pageCount = static_cast<int>(artifact->pages.size());
+  metadata.megaROM = artifact->megaROM;
+  vector<unsigned char> bytes;
+  for (std::size_t i = 0; i < artifact->pages.size(); i++) {
+    bytes.insert(bytes.end(), artifact->pages[i].begin(),
+                 artifact->pages[i].end());
+  }
+  metadata.size = static_cast<long long>(bytes.size());
+  metadata.checksum = contentRevision(bytes);
+  result.artifactMetadata = metadata;
+  result.hasArtifactMetadata = true;
+  if (compiler && opts->symbols != BuildOptions::SymbolsMode::None) {
+    shared_ptr<SymbolManager> manager = compiler->getSymbolManager();
+    if (manager && manager->context) {
+      result.symbolsFilename = manager->context->exportFilename;
+    }
+  }
+}
+
+static void finalizeFailure(CompilationResult& result) {
+  result.success = false;
+  result.exitCode = 1;
+  if (result.diagnostics) {
+    populateDiagnosticEntries(result);
+    if (result.failureMessage.empty()) {
+      result.failureMessage = result.diagnostics->trace().toString();
+    }
+  }
+  if (result.diagnosticsText.empty()) {
+    result.diagnosticsText = result.failureMessage;
+  }
+}
 
 static void appendLogger(shared_ptr<Logger> target, shared_ptr<Logger> source) {
   if (target && source) target->add(source);
@@ -47,6 +254,9 @@ CompilationResult CompilationUseCase::execute(
   shared_ptr<RomWriter> romWriter = request.romWriter;
 
   set<Logger::LogLevel> logLevels = {Logger::LogLevel::ERR};
+  shared_ptr<CancellationToken> cancellationToken = request.cancellationToken;
+  shared_ptr<CompilationDependencyRecorder> dependencyRecorder =
+      request.dependencyRecorder;
   shared_ptr<Lexer> lexer;
   shared_ptr<Rom> rom;
   shared_ptr<Parser> parser;
@@ -58,13 +268,26 @@ CompilationResult CompilationUseCase::execute(
   result.diagnostics = make_shared<Logger>();
 
   if (!opts) {
-    result.output = "ERROR: Build options are missing!\n";
+    result.failureMessage = "ERROR: Build options are missing!\n";
+    result.output = result.failureMessage;
+    if (dependencyRecorder) result.dependencyRevisions = dependencyRecorder->revisions();
     return result;
   }
 
   if (!sourceResolver || !kernelImage || !resourceSource || !symbolSink ||
       !romWriter) {
-    result.output = "ERROR: Compilation services are missing!\n";
+    result.failureMessage = "ERROR: Compilation services are missing!\n";
+    result.output = result.failureMessage;
+    if (dependencyRecorder) result.dependencyRevisions = dependencyRecorder->revisions();
+    return result;
+  }
+
+  if (cancellationToken && cancellationToken->isCancelled()) {
+    result.cancelled = true;
+    result.failureMessage = "ERROR: Compilation cancelled\n";
+    result.output += result.failureMessage;
+    finalizeFailure(result);
+    if (dependencyRecorder) result.dependencyRevisions = dependencyRecorder->revisions();
     return result;
   }
 
@@ -83,15 +306,25 @@ CompilationResult CompilationUseCase::execute(
     compiler =
         make_shared<Compiler>(cpu, kernelImage, resourceSource, symbolSink);
     rom = make_shared<Rom>(romWriter, moduleLibrary);
+    lexer->setCancellationToken(cancellationToken);
+    parser->setCancellationToken(cancellationToken);
+    compiler->setCancellationToken(cancellationToken);
+    rom->setCancellationToken(cancellationToken);
 
     /// LEXICAL ANALYSIS
     logger = lexer->getLogger();
     logger->info("(1) Doing lexical analysis...");
 
     if (!lexer->load(opts)) {
-      logger->error("Cannot load input file for lexical analysis");
+      if (!logger->containErrors()) {
+        logger->error("Cannot load input file for lexical analysis");
+      }
       appendLogger(result.diagnostics, logger);
       result.output += logger->trace().toString();
+      if (cancellationToken && cancellationToken->isCancelled()) result.cancelled = true;
+      result.failureMessage = logger->trace().toString();
+      finalizeFailure(result);
+      if (dependencyRecorder) result.dependencyRevisions = dependencyRecorder->revisions();
       return result;
     }
 
@@ -99,6 +332,10 @@ CompilationResult CompilationUseCase::execute(
       if (!logger->containErrors()) logger->error("Unknown error");
       appendLogger(result.diagnostics, logger);
       result.output += logger->trace().toString();
+      if (cancellationToken && cancellationToken->isCancelled()) result.cancelled = true;
+      result.failureMessage = logger->trace().toString();
+      finalizeFailure(result);
+      if (dependencyRecorder) result.dependencyRevisions = dependencyRecorder->revisions();
       return result;
     }
 
@@ -119,6 +356,10 @@ CompilationResult CompilationUseCase::execute(
       }
       appendLogger(result.diagnostics, logger);
       result.output += logger->trace().toString();
+      if (cancellationToken && cancellationToken->isCancelled()) result.cancelled = true;
+      result.failureMessage = logger->trace().toString();
+      finalizeFailure(result);
+      if (dependencyRecorder) result.dependencyRevisions = dependencyRecorder->revisions();
       return result;
     }
 
@@ -128,11 +369,14 @@ CompilationResult CompilationUseCase::execute(
     appendLogger(result.diagnostics, logger);
 
     if (parser->getHasPt3()) {
-      result.output +=
+      result.failureMessage =
           "ERROR: PT3 support is now DEPRECATED\n"
           "If you really need it, try to use v0.3.3.1 release.\n"
           "You can get it at:\n"
           "https://github.com/amaurycarvalho/msxbas2rom/releases/tag/v0.3.3.1";
+      result.output += result.failureMessage;
+      finalizeFailure(result);
+      if (dependencyRecorder) result.dependencyRevisions = dependencyRecorder->revisions();
       return result;
     }
 
@@ -144,6 +388,10 @@ CompilationResult CompilationUseCase::execute(
       if (!logger->containErrors()) logger->error("Unknown error");
       appendLogger(result.diagnostics, logger);
       result.output += logger->trace().toString();
+      if (cancellationToken && cancellationToken->isCancelled()) result.cancelled = true;
+      result.failureMessage = logger->trace().toString();
+      finalizeFailure(result);
+      if (dependencyRecorder) result.dependencyRevisions = dependencyRecorder->revisions();
       return result;
     }
 
@@ -198,6 +446,10 @@ CompilationResult CompilationUseCase::execute(
       if (!logger->containErrors()) logger->error("ROM building error");
       appendLogger(result.diagnostics, logger);
       result.output += logger->trace().toString();
+      if (cancellationToken && cancellationToken->isCancelled()) result.cancelled = true;
+      result.failureMessage = logger->trace().toString();
+      finalizeFailure(result);
+      if (dependencyRecorder) result.dependencyRevisions = dependencyRecorder->revisions();
       return result;
     }
 
@@ -296,9 +548,12 @@ CompilationResult CompilationUseCase::execute(
   result.success = true;
   result.exitCode = 0;
   result.artifact = rom->getArtifact();
-  if (result.diagnostics) {
-    result.diagnosticsText = result.diagnostics->trace().toString();
-  }
+  populateDiagnosticEntries(result);
+  populateSymbols(result, compiler);
+  populateStatistics(result, compiler, rom, opts->megaROM);
+  populateResourceEntries(result, compiler);
+  populateArtifactMetadata(result, compiler, rom, opts);
+  if (dependencyRecorder) result.dependencyRevisions = dependencyRecorder->revisions();
 
   return result;
 }

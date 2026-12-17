@@ -20,7 +20,7 @@ BuildOptions::BuildOptions() {
 
   /// default options flags
   help = debug = quiet = error = version = doc = history = autoROM =
-      pinGameGraphics = vscode = false;
+      pinGameGraphics = vscode = mcp = false;
 
   /// default compile mode
   compileMode = CompileMode::Plain;
@@ -31,7 +31,7 @@ BuildOptions::BuildOptions() {
   turbo = noStripRemLines = false;
 
   /// default paths
-  inputPath = outputPath = "";
+  inputPath = outputPath = workspace = "";
 }
 
 string BuildOptions::getCompileModeShortName() {

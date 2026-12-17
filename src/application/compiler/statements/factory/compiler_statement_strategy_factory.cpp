@@ -91,6 +91,17 @@ ICompilerStatementStrategy* CompilerStatementStrategyFactory::getByKeyword(
   return it->second;
 }
 
+vector<string> CompilerStatementStrategyFactory::keywords() const {
+  vector<string> result;
+  result.reserve(strategies.size());
+  for (map<string, ICompilerStatementStrategy*>::const_iterator it =
+           strategies.begin();
+       it != strategies.end(); ++it) {
+    result.push_back(it->first);
+  }
+  return result;
+}
+
 size_t CompilerStatementStrategyFactory::size() const {
   return strategies.size();
 }

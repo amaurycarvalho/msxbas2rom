@@ -17,6 +17,7 @@ class LexerLineEvaluator;
 class BuildOptions;
 class Logger;
 class SourceResolver;
+class CancellationToken;
 class SourceDocument;
 
 using namespace std;
@@ -29,6 +30,7 @@ class Lexer {
  private:
   shared_ptr<Logger> logger;
   shared_ptr<SourceResolver> sourceResolver;
+  shared_ptr<CancellationToken> cancellationToken;
 
  public:
   vector<shared_ptr<LexerLineEvaluator>> lines;
@@ -39,6 +41,7 @@ class Lexer {
   bool load(shared_ptr<BuildOptions> opts);
   bool loadDocument(const SourceDocument& document);
   bool evaluate();
+  void setCancellationToken(shared_ptr<CancellationToken> token);
   string toString();
 
   shared_ptr<Logger> getLogger();

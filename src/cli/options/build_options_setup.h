@@ -13,7 +13,9 @@
 class BuildOptionsSetup : public BuildOptions {
  private:
   CommandLineParser parser;
+  bool compileOptionSpecified;
   void setupParser();
+  void markCompileOption();
 
  public:
   BuildOptionsSetup();
@@ -21,6 +23,9 @@ class BuildOptionsSetup : public BuildOptions {
 
   //! @brief Parse CLI
   bool parse(int argc, char* argv[]);
+
+  //! @brief Report options incompatible with --mcp
+  bool hasMcpIncompatibleOptions() const;
 };
 
 #endif  // BUILD_OPTIONS_READER_H

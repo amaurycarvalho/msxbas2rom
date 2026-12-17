@@ -24,6 +24,7 @@ class Lexeme;
 class ParserStatementStrategyFactory;
 
 class ParserContext;
+class CancellationToken;
 
 using namespace std;
 
@@ -36,6 +37,7 @@ class Parser {
   shared_ptr<ParserStatementStrategyFactory> statementStrategyFactory;
 
   shared_ptr<ParserContext> ctx;
+  shared_ptr<CancellationToken> cancellationToken;
 
  public:
   /***
@@ -43,6 +45,7 @@ class Parser {
    * @return True, if syntatic analysis success
    */
   bool evaluate(shared_ptr<Lexer> lexer);
+  void setCancellationToken(shared_ptr<CancellationToken> token);
 
   shared_ptr<Logger> getLogger();
 

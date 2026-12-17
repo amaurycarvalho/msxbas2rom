@@ -32,7 +32,7 @@ class ParserLineEvaluator {
   void setSourceResolver(shared_ptr<SourceResolver> resolver);
 
  private:
-  shared_ptr<ParserContext> ctx;
+  weak_ptr<ParserContext> contextRef;
   shared_ptr<ExpressionEvaluator> exprEval;
   shared_ptr<AssignmentEvaluator> assignEval;
   shared_ptr<ParserStatementStrategyFactory> statementStrategyFactory;

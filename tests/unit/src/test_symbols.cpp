@@ -116,12 +116,12 @@ TEST_SUITE("Symbols") {
   TEST_CASE("Symbol export strategy factory returns expected types") {
     SymbolExportStrategyFactory factory;
     CHECK(factory.size() == 5);
-    CHECK(factory.getBySymbolMode(BuildOptions::SymbolsMode::Symbol) != NULL);
-    CHECK(factory.getBySymbolMode(BuildOptions::SymbolsMode::Omds) != NULL);
-    CHECK(factory.getBySymbolMode(BuildOptions::SymbolsMode::NoICE) != NULL);
-    CHECK(factory.getBySymbolMode(BuildOptions::SymbolsMode::Cdb) != NULL);
-    CHECK(factory.getBySymbolMode(BuildOptions::SymbolsMode::Elf) != NULL);
-    CHECK(factory.getBySymbolMode(BuildOptions::SymbolsMode::None) == NULL);
+    CHECK(factory.getBySymbolMode(BuildOptions::SymbolsMode::Symbol) != nullptr);
+    CHECK(factory.getBySymbolMode(BuildOptions::SymbolsMode::Omds) != nullptr);
+    CHECK(factory.getBySymbolMode(BuildOptions::SymbolsMode::NoICE) != nullptr);
+    CHECK(factory.getBySymbolMode(BuildOptions::SymbolsMode::Cdb) != nullptr);
+    CHECK(factory.getBySymbolMode(BuildOptions::SymbolsMode::Elf) != nullptr);
+    CHECK(factory.getBySymbolMode(BuildOptions::SymbolsMode::None) == nullptr);
   }
 
   TEST_CASE("Symbol exports include array data descriptors") {

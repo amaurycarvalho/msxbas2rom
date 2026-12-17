@@ -20,6 +20,12 @@ class SourceResolver {
   virtual ~SourceResolver() {}
 
   virtual bool resolve(const std::string& name, SourceDocument& document) = 0;
+  virtual bool resolveFrom(const std::string& referencingFile,
+                           const std::string& name,
+                           SourceDocument& document) {
+    (void)referencingFile;
+    return resolve(name, document);
+  }
   virtual std::string lastError() const = 0;
 };
 

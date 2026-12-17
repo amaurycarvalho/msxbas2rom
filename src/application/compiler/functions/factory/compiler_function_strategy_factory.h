@@ -3,6 +3,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 #include "compiler_abs_function_strategy.h"
 #include "compiler_asc_function_strategy.h"
@@ -160,6 +161,7 @@ class CompilerFunctionStrategyFactory {
  public:
   CompilerFunctionStrategyFactory();
   ICompilerFunctionStrategy* getByKeyword(const string& keyword);
+  vector<string> keywords() const;
   size_t size() const;
 };
 

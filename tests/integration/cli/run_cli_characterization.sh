@@ -22,7 +22,7 @@ fail() {
 }
 
 contains() {
-  printf '%s' "$1" | grep -Fq "$2" || fail "expected output to contain: $2"
+  printf '%s' "$1" | grep -Fq -- "$2" || fail "expected output to contain: $2"
 }
 
 run_capture() {
@@ -70,6 +70,15 @@ run_capture --symbol "$WORK/normal.bas"
 contains "$OUTPUT" "Symbols file created"
 find "$WORK" -maxdepth 1 -name '*.symbol' -print -quit | grep -q . || \
   fail "symbol compilation produced no symbol file"
+
+run_capture --help
+[ "$STATUS" -eq 0 ] || fail "help exit code $STATUS"
+contains "$OUTPUT" "--mcp"
+contains "$OUTPUT" "--workspace"
+
+run_capture --mcp "$WORK/normal.bas"
+[ "$STATUS" -ne 0 ] || fail "MCP mode accepted positional file"
+contains "$OUTPUT" "Invalid parameter(s) for --mcp"
 
 run_capture "$WORK/missing-input.bas"
 [ "$STATUS" -eq 1 ] || fail "missing input exit code $STATUS"
