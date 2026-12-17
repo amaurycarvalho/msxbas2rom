@@ -329,7 +329,12 @@ def run():
                                      "address": 32768,
                                      "condition": "[pc_in_slot X X 2]",
                                  }]}, 9)
-            check(raw_tcl["result"].get("isError") is True,
+            raw_structured = raw_tcl["result"]["structuredContent"]
+            check(raw_tcl["result"].get("isError") is not True,
+                  f"raw Tcl condition should be a recoverable validation "
+                  f"error: {raw_tcl!r}")
+            check(raw_structured.get("ok") is False and
+                  raw_structured.get("motivo") == "invalid_arguments",
                   f"raw Tcl condition was not rejected: {raw_tcl!r}")
 
             capture = call_tool(process, "capture_msx_memory", {
@@ -756,9 +761,14 @@ def run():
             check(reference_overview_structured.get("section") == "overview",
                   f"unexpected reference overview section: "
                   f"{reference_overview!r}")
-            check(len(reference_overview_structured.get(
-                      "availableSections", [])) == 8,
+            available_sections = reference_overview_structured.get(
+                "availableSections", [])
+            check(len(available_sections) == 9,
                   f"unexpected reference sections: {reference_overview!r}")
+            check(any(section.get("id") == "openmsxSetup" for section in
+                      available_sections),
+                  f"missing openmsxSetup reference section: "
+                  f"{reference_overview!r}")
 
             reference_section = call_tool(
                 process, "get_compiler_reference",
@@ -795,6 +805,18 @@ def run():
                   reference_miss_structured.get("motivo") ==
                   "reference_not_found",
                   f"expected reference_not_found: {reference_miss!r}")
+
+            reference_setup = call_tool(
+                process, "get_compiler_reference",
+                {"section": "openmsxSetup"}, 57)
+            reference_setup_structured = \
+                reference_setup["result"]["structuredContent"]
+            setup_content = reference_setup_structured.get("content", "")
+            check(reference_setup_structured.get("ok") is True and
+                  "--mcp-config" in setup_content and
+                  "server/discover" in setup_content,
+                  f"openmsxSetup reference content invalid: "
+                  f"{reference_setup!r}")
 
             check_no_network_sockets(process.pid)
             check(source.read_text(encoding="utf-8").startswith(
