@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with a MAJOR.MINOR.PATCH scheme.
 
+## [1.7.2](https://github.com/amaurycarvalho/msxbas2rom/compare/v1.7.1...v1.7.2) (2026-12-17)
+
+
+### Fixed
+
+* harden release CI and Linux static builds ([#36](https://github.com/amaurycarvalho/msxbas2rom/issues/36)) ([9822599](https://github.com/amaurycarvalho/msxbas2rom/commit/98225998bd6dd54e7063590714ba4d3deaf47732))
+
 ## [1.7.1](https://github.com/amaurycarvalho/msxbas2rom/compare/v1.7.0...v1.7.1) (2026-12-17)
 
 
