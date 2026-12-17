@@ -766,6 +766,49 @@ TEST_SUITE("MCP debug tools") {
           "artifact_not_found");
   }
 
+  TEST_CASE("Unavailable program start returns a structured warning") {
+    McpTestFixture fixture;
+    fixture.addBinary("program.rom", std::vector<unsigned char>{1});
+    fixture.debugCaptureRunner->handler =
+        [&fixture](const DebugCaptureExecutionRequest& request,
+                   const std::shared_ptr<CancellationToken>&,
+                   DebugCaptureExecutionResult& result) -> bool {
+      std::vector<unsigned char> ram(16384, 0);
+      fixture.fs->addBinaryFile(debugArtifactPath(request.romPath, "ram"), ram);
+      fixture.fs->addBinaryFile(debugArtifactPath(request.romPath, "screenshot"),
+                                std::vector<unsigned char>{0x89, 'P', 'N', 'G'});
+      result.success = true;
+      result.exitCode = 0;
+      result.trigger = "fallback";
+      result.emulatedTime = 2.1;
+      result.machine = request.options.machine;
+      result.ramSize = 16384;
+      result.screenshot = request.options.screenshot;
+      result.screenshotMode = request.options.screenshotMode;
+      result.programStartStatus = "unavailable";
+      result.programStartAddress = -1;
+      result.programStartTime = -1.0;
+      return true;
+    };
+    json args = json::object();
+    args["path"] = "program.rom";
+    json response = fixture.callTool("capture_msx_memory", args, 1);
+    const json& result = response["result"];
+    CHECK(result.value("isError", false) == false);
+    const json& structured = result["structuredContent"];
+    CHECK(structured.value("ok", false) == true);
+    CHECK(structured["programStart"].value("status", "") == "unavailable");
+    CHECK(structured["programStart"].value("code", "") ==
+          "program_start_unavailable");
+    CHECK(structured["programStart"].value("hint", "").find(
+              "programStartAddress") != std::string::npos);
+    REQUIRE(structured.contains("warnings"));
+    REQUIRE(structured["warnings"].is_array());
+    REQUIRE(structured["warnings"].size() == 1);
+    CHECK(structured["warnings"][0].get<std::string>().find(
+              "program_start_unavailable") != std::string::npos);
+  }
+
   TEST_CASE("Program start timeout is returned as a recoverable diagnostic") {
     McpTestFixture fixture;
     fixture.addBinary("program.rom", std::vector<unsigned char>{1});

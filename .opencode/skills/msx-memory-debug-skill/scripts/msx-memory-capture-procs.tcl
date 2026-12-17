@@ -228,7 +228,7 @@ proc msx_debug_capture {trigger} {
   set program_start_status [msx_debug_user_setting msxDebugProgramStartStatus "unavailable"]
   set program_start_entry ""
   set program_start_time ""
-  if {[info exists ::msxDebugProgramStart] && $::msxDebugProgramStart eq "1"} {
+  if {[msx_debug_user_setting msxDebugProgramStart ""] eq "1"} {
     set program_start_entry [msx_debug_user_setting msxDebugProgramStartAddress ""]
     if {[info exists ::msxDebugProgramStartSeen] && $::msxDebugProgramStartSeen} {
       set program_start_status "started"
@@ -278,7 +278,7 @@ proc msx_debug_bp_fired {label addr} {
 }
 
 proc msx_debug_program_started {addr} {
-  global msxDebugProgramStartSeen msxDebugProgramStartTime msxDebugDelay msxDebugCaptureDone
+  global msxDebugProgramStartSeen msxDebugProgramStartTime msxDebugCaptureDone
 
   if {[info exists msxDebugCaptureDone] && $msxDebugCaptureDone} {
     return
@@ -288,16 +288,16 @@ proc msx_debug_program_started {addr} {
   }
   set msxDebugProgramStartSeen 1
   set msxDebugProgramStartTime [machine_info time]
-  if {![info exists msxDebugDelay] || $msxDebugDelay eq ""} {
-    set msxDebugDelay 5
+  set delay [msx_debug_user_setting msxDebugDelay ""]
+  if {![string is double -strict $delay] || $delay eq "" || $delay < 0} {
+    set delay 5
   }
-  puts "Program start breakpoint reached at 0x[format %04X $addr] at emulated time $msxDebugProgramStartTime s; waiting $msxDebugDelay emulated seconds before fallback capture..."
-  after time $msxDebugDelay [list msx_debug_fallback]
+  puts "Program start breakpoint reached at 0x[format %04X $addr] at emulated time $msxDebugProgramStartTime s; waiting $delay emulated seconds before fallback capture..."
+  after time $delay [list msx_debug_fallback]
 }
 
 proc msx_debug_program_start_timeout {} {
-  global msxDebugCaptureDone msxDebugMachine msxDebugScreenshotMode
-  global msxDebugMetadataFile msxDebugProgramStartSeen
+  global msxDebugCaptureDone msxDebugProgramStartSeen
 
   if {[info exists msxDebugCaptureDone] && $msxDebugCaptureDone} {
     return
@@ -472,20 +472,17 @@ proc msx_debug_schedule_input {} {
 }
 
 proc msx_debug_start {} {
-  global msxDebugDelay
-
-  if {[info exists msxDebugDelay] && $msxDebugDelay ne ""} {
-    if {![string is double -strict $msxDebugDelay] || $msxDebugDelay < 0} {
-      puts stderr "ERROR: invalid msxDebugDelay: $msxDebugDelay"
-      exit 2
-    }
-  } else {
-    set msxDebugDelay 5
+  set delay [msx_debug_user_setting msxDebugDelay ""]
+  if {$delay eq ""} {
+    set delay 5
+  } elseif {![string is double -strict $delay] || $delay < 0} {
+    puts stderr "ERROR: invalid msxDebugDelay: $delay"
+    exit 2
   }
 
   msx_debug_schedule_input
 
-  if {[info exists msxDebugProgramStart] && $msxDebugProgramStart eq "1"} {
+  if {[msx_debug_user_setting msxDebugProgramStart ""] eq "1"} {
     set start_timeout [msx_debug_user_setting msxDebugProgramStartTimeout 30]
     if {![string is double -strict $start_timeout] || $start_timeout <= 0} {
       puts stderr "ERROR: invalid msxDebugProgramStartTimeout: $start_timeout"
@@ -497,7 +494,7 @@ proc msx_debug_start {} {
     return
   }
 
-  puts "Waiting up to $msxDebugDelay emulated seconds for a breakpoint or fallback capture..."
+  puts "Waiting up to $delay emulated seconds for a breakpoint or fallback capture..."
   set regression_capture 0
   foreach setting {msxDebugVram msxDebugInput msxDebugBreakpoints} {
     if {[info exists ::$setting] && [set ::$setting] ne ""} {
@@ -505,9 +502,9 @@ proc msx_debug_start {} {
     }
   }
   if {$regression_capture} {
-    after time $msxDebugDelay [list msx_debug_fallback]
+    after time $delay [list msx_debug_fallback]
   } else {
-    after time $msxDebugDelay [list msx_debug_capture fallback]
+    after time $delay [list msx_debug_capture fallback]
   }
 }
 

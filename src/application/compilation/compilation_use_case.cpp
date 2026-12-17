@@ -7,6 +7,7 @@
 #include "compilation_use_case.h"
 
 #include <cstdio>
+#include <cstring>
 #include <set>
 #include <string>
 
@@ -195,6 +196,24 @@ static void populateResourceEntries(CompilationResult& result,
   }
 }
 
+static int findArtifactEntryAddress(
+    const vector<vector<unsigned char>>& pages) {
+  int firstValidAddress = -1;
+  for (std::size_t i = 0; i < pages.size(); i++) {
+    const vector<unsigned char>& page = pages[i];
+    if (page.size() < 4 || page[0] != 'A' || page[1] != 'B') continue;
+    int initAddress = static_cast<int>(page[2]) |
+                      (static_cast<int>(page[3]) << 8);
+    if (initAddress < 0x4000 || initAddress > 0x7FFF) continue;
+    if (page.size() >= 16 &&
+        std::memcmp(&page[10], "MSXB2R", 6) == 0) {
+      return initAddress;
+    }
+    if (firstValidAddress < 0) firstValidAddress = initAddress;
+  }
+  return firstValidAddress;
+}
+
 static void populateArtifactMetadata(CompilationResult& result,
                                      shared_ptr<Compiler> compiler,
                                      shared_ptr<Rom> rom,
@@ -213,6 +232,7 @@ static void populateArtifactMetadata(CompilationResult& result,
   }
   metadata.size = static_cast<long long>(bytes.size());
   metadata.checksum = contentRevision(bytes);
+  metadata.entryAddress = findArtifactEntryAddress(artifact->pages);
   result.artifactMetadata = metadata;
   result.hasArtifactMetadata = true;
   if (compiler && opts->symbols != BuildOptions::SymbolsMode::None) {

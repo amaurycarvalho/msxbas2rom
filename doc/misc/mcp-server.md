@@ -253,8 +253,11 @@ msxbas2rom --mcp --workspace <project-root> --mcp-config <config.json>
   return `invalid_output_path`. Deprecated options such as `pcode`, `turbo`,
   and `noStripRemLines` are rejected.
 - Successful compilation returns a `compilationId`, artifact metadata,
-  statistics, diagnostics, and symbol metadata. Failed compilation also returns
-  a `compilationId` with `ok: false` and recoverable diagnostics.
+  statistics, diagnostics, and symbol metadata. Artifact metadata includes
+  `entryAddress` from the cartridge header INIT field when available, suitable
+  for passing as `programStartAddress` to `capture_msx_memory`. Failed
+  compilation also returns a `compilationId` with `ok: false` and recoverable
+  diagnostics.
 - Snapshots are held in memory for one hour with at most eight handles and are
   lost when the server restarts. No implicit active program exists; inspection
   tools require the explicit `compilationId`.
@@ -364,13 +367,15 @@ MSX memory debug tools:
   only), timed keyboard/joystick input events, acceleration/throttle
   precedence, and an explicit `captureId` retained for one hour (maximum eight
   handles). Program-start waiting defaults to `waitForProgramStart: true` and
-  uses the cartridge ROM `AB` header INIT address or an explicit
-  `programStartAddress`; `delaySeconds` is then counted after program start and
-  `programStartTimeoutSeconds` (default 30 emulated seconds) bounds the wait.
-  When no entry is known, the power-on delay is used and
-  `programStart.status` reports `unavailable`; setting
-  `waitForProgramStart: false` forces `disabled`. If program start is not
-  reached in time, the capture returns a recoverable
+  uses the cartridge ROM `AB` header INIT address (searched at 16 KiB page
+  offsets) or an explicit `programStartAddress`; `delaySeconds` is then counted
+  after program start and `programStartTimeoutSeconds` (default 30 emulated
+  seconds) bounds the wait. When no entry is known, the power-on delay is used
+  and `programStart.status` reports `unavailable` with a structured
+  `program_start_unavailable` warning and hint to set `programStartAddress`,
+  use `delaySeconds >= 7`, or disable waiting; setting
+  `waitForProgramStart: false` forces `disabled` without that warning. If
+  program start is not reached in time, the capture returns a recoverable
   `program_start_timeout` error with emulated time, current PC, entry address,
   and guidance instead of a successful boot-screen snapshot. Raw Tcl
   conditions/scripts and custom kernel rebuild flows are not exposed.

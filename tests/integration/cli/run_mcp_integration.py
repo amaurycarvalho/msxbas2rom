@@ -148,6 +148,19 @@ elif base == "breakpoint":
         "program_start_status=not_started\n"
         "program_start_entry=16400\n"
     )
+elif base == "plain":
+    metadata = (
+        "trigger=fallback\n"
+        "emulated_time=1.5\n"
+        f"machine={machine}\n"
+        "ram_size=16384\n"
+        "vram_start=0\n"
+        "vram_size=16\n"
+        "vram_physical_size=16\n"
+        "screenshot=1\n"
+        "screenshot_mode=scaled\n"
+        "cpu_regs=1\n"
+    )
 else:
     metadata = (
         "trigger=fallback\n"
@@ -313,9 +326,18 @@ def run():
                   "compile_program did not write program.rom")
             check((workspace / "program.symbol").is_file(),
                   "compile_program did not write program.symbol")
+            entry_address = structured.get("artifact", {}).get(
+                "entryAddress", 0)
+            check(0x4000 <= entry_address <= 0x7FFF,
+                  f"compile_program artifact missing entryAddress: "
+                  f"{compiled!r}")
             program_rom_bytes = (workspace / "program.rom").read_bytes()
             (workspace / "timeout.rom").write_bytes(program_rom_bytes)
             (workspace / "breakpoint.rom").write_bytes(program_rom_bytes)
+            plain_rom = bytearray(0x4000)
+            plain_rom += b"AB" + bytes([0x18, 0x40]) + bytes(6)
+            plain_rom += b"MSXB2R" + b"payload"
+            (workspace / "plain.rom").write_bytes(bytes(plain_rom))
 
             symbols = call_tool(process, "get_symbols",
                                 {"compilationId": compilation_id,
@@ -446,6 +468,21 @@ def run():
                 "status") == "not_started",
                   f"unexpected explicit breakpoint program start: "
                   f"{breakpoint_capture!r}")
+
+            plain_capture = call_tool(process, "capture_msx_memory", {
+                "path": "plain.rom",
+                "delaySeconds": 0.5,
+            }, 102)
+            plain_structured = plain_capture["result"]["structuredContent"]
+            check(plain_structured.get("ok") is True,
+                  f"plain header capture failed: {plain_capture!r}")
+            check(plain_structured.get("programStart", {}).get("status") ==
+                  "not_started",
+                  f"plain header program start status: {plain_capture!r}")
+            check(plain_structured.get("programStart", {}).get(
+                "entryAddress") == 16408,
+                  f"plain page-offset header was not detected: "
+                  f"{plain_capture!r}")
 
             ram = call_tool(process, "read_msx_memory", {
                 "captureId": capture_id,

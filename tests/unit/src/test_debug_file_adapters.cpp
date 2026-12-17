@@ -163,6 +163,13 @@ TEST_SUITE("Debug asset and process file adapters") {
     CHECK(tclProcs.find("proc msx_debug_program_start_timeout") !=
           std::string::npos);
     CHECK(tclProcs.find("msxDebugProgramStartTimeout") != std::string::npos);
+    CHECK(tclProcs.find("msx_debug_user_setting msxDebugProgramStart \"\"") !=
+          std::string::npos);
+    CHECK(tclProcs.find("info exists msxDebugProgramStart]") ==
+          std::string::npos);
+    CHECK(tclProcs.find(
+              "Waiting up to $start_timeout emulated seconds for program "
+              "start") != std::string::npos);
   }
 
   TEST_CASE("Launcher argument parser handles shell words without evaluating") {
@@ -403,6 +410,27 @@ TEST_SUITE("Debug asset and process file adapters") {
               "address\" \"16400\"") != std::string::npos);
     CHECK(headerConfig.find("debug set_bp 16400 1 [list "
                             "msx_debug_program_started 16400]") !=
+          std::string::npos);
+
+    std::string plainRom(0x4000, '\0');
+    std::string plainHeader("AB", 2);
+    plainHeader.push_back(static_cast<char>(0x18));
+    plainHeader.push_back(static_cast<char>(0x40));
+    plainHeader += std::string(6, '\0');
+    plainHeader += "MSXB2R";
+    plainHeader += "payload";
+    plainRom += plainHeader;
+    writeText(temp.file("plain.rom"), plainRom);
+    DebugCaptureExecutionRequest plainRequest;
+    plainRequest.romPath = temp.file("plain.rom");
+    plainRequest.romBaseName = debugRomBaseName(plainRequest.romPath);
+    DebugCaptureExecutionResult plainResult;
+    REQUIRE(runner.execute(plainRequest, nullptr, plainResult) == true);
+    CHECK(plainResult.programStartStatus == "not_started");
+    CHECK(plainResult.programStartAddress == 0x4018);
+    std::string plainConfig = readText(temp.file("config-copy.tcl"));
+    CHECK(plainConfig.find("debug set_bp 16408 1 [list "
+                           "msx_debug_program_started 16408]") !=
           std::string::npos);
 
     request.options.hasProgramStartAddress = true;

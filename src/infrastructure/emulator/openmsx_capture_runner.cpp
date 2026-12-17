@@ -119,14 +119,36 @@ bool regularFileExists(const std::string& path) {
 bool readCartridgeInitAddress(const std::string& path, int& address) {
   std::ifstream file(path.c_str(), std::ios::binary);
   if (!file) return false;
-  unsigned char header[4];
-  if (!file.read(reinterpret_cast<char*>(header), sizeof(header))) return false;
-  if (header[0] != 'A' || header[1] != 'B') return false;
-  int initAddress = static_cast<int>(header[2]) |
-                    (static_cast<int>(header[3]) << 8);
-  if (initAddress < 0x4000 || initAddress > 0x7FFF) return false;
-  address = initAddress;
-  return true;
+  file.seekg(0, std::ios::end);
+  std::streamoff fileSize = file.tellg();
+  if (fileSize < 4) return false;
+  const std::streamoff pageSize = 0x4000;
+  int firstValidAddress = -1;
+  for (std::streamoff offset = 0; offset + 4 <= fileSize;
+       offset += pageSize) {
+    file.seekg(offset, std::ios::beg);
+    unsigned char header[4];
+    if (!file.read(reinterpret_cast<char*>(header), sizeof(header))) break;
+    if (header[0] != 'A' || header[1] != 'B') continue;
+    int initAddress = static_cast<int>(header[2]) |
+                      (static_cast<int>(header[3]) << 8);
+    if (initAddress < 0x4000 || initAddress > 0x7FFF) continue;
+    if (offset + 16 <= fileSize) {
+      file.seekg(offset + 10, std::ios::beg);
+      char signature[6];
+      if (file.read(signature, sizeof(signature)) &&
+          std::memcmp(signature, "MSXB2R", sizeof(signature)) == 0) {
+        address = initAddress;
+        return true;
+      }
+    }
+    if (firstValidAddress < 0) firstValidAddress = initAddress;
+  }
+  if (firstValidAddress >= 0) {
+    address = firstValidAddress;
+    return true;
+  }
+  return false;
 }
 
 bool makeDirectory(const std::string& path) {

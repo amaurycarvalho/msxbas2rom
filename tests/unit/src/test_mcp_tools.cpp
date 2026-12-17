@@ -39,6 +39,8 @@ TEST_SUITE("MCP compilation tools") {
     CHECK(structured["artifact"].value("size", 0) > 0);
     CHECK(structured["artifact"].value("pages", 0) > 0);
     CHECK(structured["artifact"].value("checksum", "").size() > 0);
+    CHECK(structured["artifact"].value("entryAddress", 0) >= 0x4000);
+    CHECK(structured["artifact"].value("entryAddress", 0) <= 0x7FFF);
     CHECK(structured["statistics"].value("romSize", 0) > 0);
     CHECK(structured["statistics"].value("codeSize", 0) > 0);
     CHECK(structured["diagnostics"].is_array());

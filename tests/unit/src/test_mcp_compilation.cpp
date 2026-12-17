@@ -115,6 +115,8 @@ TEST_SUITE("Structured compilation") {
     CHECK(result.artifactMetadata.size > 0);
     CHECK(result.artifactMetadata.pageCount > 0);
     CHECK(result.artifactMetadata.checksum.find(':') != std::string::npos);
+    CHECK(result.artifactMetadata.entryAddress >= 0x4000);
+    CHECK(result.artifactMetadata.entryAddress <= 0x7FFF);
     CHECK(result.symbolsFilename == "main.symbol");
     CHECK(result.dependencyRevisions.count("main.bas") == 1);
     CHECK(result.dependencyRevisions.count("child.bas") == 1);

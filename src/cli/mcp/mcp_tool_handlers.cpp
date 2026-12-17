@@ -733,6 +733,9 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
         artifact["pages"] = result.artifactMetadata.pageCount;
         artifact["megaROM"] = result.artifactMetadata.megaROM;
         artifact["checksum"] = result.artifactMetadata.checksum;
+        if (result.artifactMetadata.entryAddress >= 0) {
+          artifact["entryAddress"] = result.artifactMetadata.entryAddress;
+        }
         std::string relativeSymbols = deps.workspaceResolver
                                           ? deps.workspaceResolver->relativePath(
                                                 result.symbolsFilename)
@@ -1452,15 +1455,29 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
       structured["ramSize"] = snapshot.metadata.ramSize;
       structured["screenshot"] = snapshot.metadata.screenshot;
       structured["screenshotMode"] = snapshot.metadata.screenshotMode;
+      std::string programStartStatus =
+          snapshot.metadata.programStartStatus.empty()
+              ? std::string("unavailable")
+              : snapshot.metadata.programStartStatus;
       json programStart = json::object();
-      programStart["status"] = snapshot.metadata.programStartStatus.empty()
-                                   ? std::string("unavailable")
-                                   : snapshot.metadata.programStartStatus;
+      programStart["status"] = programStartStatus;
       if (snapshot.metadata.programStartAddress >= 0) {
         programStart["entryAddress"] = snapshot.metadata.programStartAddress;
       }
       if (snapshot.metadata.programStartTime >= 0.0) {
         programStart["emulatedTime"] = snapshot.metadata.programStartTime;
+      }
+      if (programStartStatus == "unavailable") {
+        programStart["code"] = "program_start_unavailable";
+        programStart["hint"] =
+            "Set programStartAddress (for example from compile_program "
+            "artifact.entryAddress), use delaySeconds >= 7, or set "
+            "waitForProgramStart=false.";
+        json warnings = json::array();
+        warnings.push_back(
+            "program_start_unavailable: program start address could not be "
+            "determined; capture used power-on timing.");
+        structured["warnings"] = warnings;
       }
       structured["programStart"] = programStart;
       json vram = json::object();
