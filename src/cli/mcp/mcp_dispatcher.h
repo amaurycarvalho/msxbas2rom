@@ -10,9 +10,14 @@
 
 class McpDispatcher {
  private:
+  enum class ProtocolMode { Undecided, Legacy, Modern };
+
   std::shared_ptr<McpToolRegistry> registry;
   std::string serverName;
   std::string serverVersion;
+  ProtocolMode protocolMode;
+  std::string legacyProtocolVersion;
+  nlohmann::json legacyClientCapabilities;
 
   nlohmann::json baseMeta() const;
   nlohmann::json discoverResult() const;
@@ -26,6 +31,19 @@ class McpDispatcher {
                        const nlohmann::json& params,
                        const std::shared_ptr<CancellationToken>& cancellation,
                        std::string& response, bool& hasResponse);
+  bool handleLegacyInitialize(const nlohmann::json& id,
+                              const nlohmann::json& request,
+                              std::string& response);
+  bool handleLegacyRequest(
+      const nlohmann::json& id, const std::string& method,
+      const nlohmann::json& request,
+      const std::shared_ptr<CancellationToken>& cancellation,
+      std::string& response, bool& hasResponse);
+  bool dispatchCoreRequest(
+      const nlohmann::json& id, const std::string& method,
+      const nlohmann::json& params,
+      const std::shared_ptr<CancellationToken>& cancellation,
+      std::string& response, bool& hasResponse);
 
  public:
   McpDispatcher(std::shared_ptr<McpToolRegistry> toolRegistry,

@@ -5,18 +5,61 @@
 namespace {
 
 const char kProtocolVersion[] = "2026-07-28";
+const char kInstructions[] =
+    "Compile with compile_program, inspect with get_symbols or "
+    "get_compilation_debug, edit workspace text lines, search with "
+    "search_source, and author TinySprite .spr files with get_tiny_sprite, "
+    "write_tiny_sprite, and edit_tiny_sprite. Use "
+    "get_compilation_debug.resources to discover compiled resource indices "
+    "for FILE and SPRITE LOAD. Capture runtime state with "
+    "capture_msx_memory, inspect memory with read_msx_memory, and fetch "
+    "screenshots with get_msx_screenshot. To configure openMSX, call "
+    "get_compiler_reference with section openmsxSetup. Use explicit "
+    "compilationId and captureId handles returned by those tools.";
 
 bool validRequestId(const nlohmann::json& id) {
   return id.is_string() || id.is_number() || id.is_null();
 }
 
+bool isSupportedLegacyVersion(const std::string& version) {
+  return version == "2024-11-05" || version == "2025-03-26" ||
+         version == "2025-06-18" || version == kProtocolVersion;
+}
+
+nlohmann::json supportedLegacyVersions() {
+  nlohmann::json supported = nlohmann::json::array();
+  supported.push_back("2024-11-05");
+  supported.push_back("2025-03-26");
+  supported.push_back("2025-06-18");
+  supported.push_back(kProtocolVersion);
+  return supported;
+}
+
+void adaptLegacyResponse(std::string& response) {
+  try {
+    nlohmann::json parsed = nlohmann::json::parse(response);
+    if (!parsed.is_object() || !parsed.contains("result") ||
+        !parsed["result"].is_object()) {
+      return;
+    }
+    parsed["result"].erase("resultType");
+    parsed["result"].erase("ttlMs");
+    parsed["result"].erase("cacheScope");
+    response = parsed.dump();
+  } catch (...) {
+  }
+}
 
 }  // namespace
 
 McpDispatcher::McpDispatcher(std::shared_ptr<McpToolRegistry> toolRegistry,
                              const std::string& name,
                              const std::string& version)
-    : registry(toolRegistry), serverName(name), serverVersion(version) {}
+    : registry(toolRegistry),
+      serverName(name),
+      serverVersion(version),
+      protocolMode(ProtocolMode::Undecided),
+      legacyClientCapabilities(nlohmann::json::object()) {}
 
 nlohmann::json McpDispatcher::baseMeta() const {
   nlohmann::json serverInfo = nlohmann::json::object();
@@ -61,17 +104,7 @@ nlohmann::json McpDispatcher::discoverResult() const {
   result["capabilities"] = capabilities;
   result["ttlMs"] = 0;
   result["cacheScope"] = "private";
-  result["instructions"] =
-      "Compile with compile_program, inspect with get_symbols or "
-      "get_compilation_debug, edit workspace text lines, search with "
-      "search_source, and author TinySprite .spr files with get_tiny_sprite, "
-      "write_tiny_sprite, and edit_tiny_sprite. Use "
-      "get_compilation_debug.resources to discover compiled resource indices "
-      "for FILE and SPRITE LOAD. Capture runtime state with "
-      "capture_msx_memory, inspect memory with read_msx_memory, and fetch "
-      "screenshots with get_msx_screenshot. To configure openMSX, call "
-      "get_compiler_reference with section openmsxSetup. Use explicit "
-      "compilationId and captureId handles returned by those tools.";
+  result["instructions"] = kInstructions;
   result["_meta"] = baseMeta();
   return result;
 }
@@ -231,6 +264,133 @@ bool McpDispatcher::handleToolsCall(
   return true;
 }
 
+bool McpDispatcher::handleLegacyInitialize(const nlohmann::json& id,
+                                           const nlohmann::json& request,
+                                           std::string& response) {
+  if (!request.contains("params") || !request["params"].is_object()) {
+    response = jsonRpcError(id, -32602,
+                            "Invalid params: initialize requires a params "
+                            "object",
+                            nlohmann::json())
+                   .dump();
+    return true;
+  }
+  const nlohmann::json& params = request["params"];
+  if (!params.contains("protocolVersion") ||
+      !params["protocolVersion"].is_string()) {
+    response = jsonRpcError(id, -32602,
+                            "Invalid params: initialize requires a string "
+                            "protocolVersion",
+                            nlohmann::json())
+                   .dump();
+    return true;
+  }
+
+  std::string requestedVersion = params["protocolVersion"].get<std::string>();
+  if (!isSupportedLegacyVersion(requestedVersion)) {
+    nlohmann::json data = nlohmann::json::object();
+    data["supported"] = supportedLegacyVersions();
+    data["requested"] = requestedVersion;
+    response = jsonRpcError(id, -32022, "Unsupported protocol version", data)
+                   .dump();
+    return true;
+  }
+
+  protocolMode = ProtocolMode::Legacy;
+  legacyProtocolVersion = requestedVersion;
+  if (params.contains("capabilities") && params["capabilities"].is_object()) {
+    legacyClientCapabilities = params["capabilities"];
+  } else {
+    legacyClientCapabilities = nlohmann::json::object();
+  }
+
+  nlohmann::json result = nlohmann::json::object();
+  result["protocolVersion"] = legacyProtocolVersion;
+  nlohmann::json capabilities = nlohmann::json::object();
+  capabilities["tools"] = nlohmann::json::object();
+  result["capabilities"] = capabilities;
+  nlohmann::json serverInfo = nlohmann::json::object();
+  serverInfo["name"] = serverName;
+  serverInfo["version"] = serverVersion;
+  result["serverInfo"] = serverInfo;
+  result["instructions"] = kInstructions;
+  response = jsonRpcResult(id, result).dump();
+  return true;
+}
+
+bool McpDispatcher::handleLegacyRequest(
+    const nlohmann::json& id, const std::string& method,
+    const nlohmann::json& request,
+    const std::shared_ptr<CancellationToken>& cancellation,
+    std::string& response, bool& hasResponse) {
+  if (method == "ping") {
+    response = jsonRpcResult(id, nlohmann::json::object()).dump();
+    hasResponse = true;
+    return true;
+  }
+
+  nlohmann::json params = nlohmann::json::object();
+  if (request.contains("params")) {
+    if (!request["params"].is_object()) {
+      response = jsonRpcError(id, -32602,
+                              "Invalid params: params must be an object",
+                              nlohmann::json())
+                     .dump();
+      hasResponse = true;
+      return true;
+    }
+    params = request["params"];
+  }
+
+  nlohmann::json capabilities = legacyClientCapabilities;
+  if (params.contains("_meta") && params["_meta"].is_object()) {
+    const char* capabilitiesKey =
+        "io.modelcontextprotocol/clientCapabilities";
+    if (params["_meta"].contains(capabilitiesKey) &&
+        params["_meta"][capabilitiesKey].is_object()) {
+      capabilities = params["_meta"][capabilitiesKey];
+    }
+  }
+
+  nlohmann::json meta = nlohmann::json::object();
+  meta["io.modelcontextprotocol/protocolVersion"] = kProtocolVersion;
+  meta["io.modelcontextprotocol/clientCapabilities"] = capabilities;
+  params["_meta"] = meta;
+
+  bool handled = dispatchCoreRequest(id, method, params, cancellation,
+                                     response, hasResponse);
+  if (handled && hasResponse) adaptLegacyResponse(response);
+  return handled;
+}
+
+bool McpDispatcher::dispatchCoreRequest(
+    const nlohmann::json& id, const std::string& method,
+    const nlohmann::json& params,
+    const std::shared_ptr<CancellationToken>& cancellation,
+    std::string& response, bool& hasResponse) {
+  if (method == "server/discover") {
+    response = jsonRpcResult(id, discoverResult()).dump();
+    hasResponse = true;
+    return true;
+  }
+
+  if (method == "tools/list") {
+    response = jsonRpcResult(id, toolsListResult()).dump();
+    hasResponse = true;
+    return true;
+  }
+
+  if (method == "tools/call") {
+    return handleToolsCall(id, params, cancellation, response, hasResponse);
+  }
+
+  response = jsonRpcError(id, -32601, "Method not found: " + method,
+                          nlohmann::json())
+                 .dump();
+  hasResponse = true;
+  return true;
+}
+
 bool McpDispatcher::handleLine(
     const std::string& line, std::string& response, bool& hasResponse,
     const std::shared_ptr<CancellationToken>& cancellation) {
@@ -283,15 +443,24 @@ bool McpDispatcher::handleLine(
   }
 
   if (method == "initialize") {
-    response = jsonRpcError(
-                   id, -32601,
-                   "Method not found: initialize; protocol version " +
-                       std::string(kProtocolVersion) +
-                       " is supported without an initialize handshake",
-                   nlohmann::json())
-                   .dump();
+    if (protocolMode == ProtocolMode::Modern) {
+      response = jsonRpcError(
+                     id, -32601,
+                     "Method not found: initialize; protocol version " +
+                         std::string(kProtocolVersion) +
+                         " is supported without an initialize handshake",
+                     nlohmann::json())
+                     .dump();
+      hasResponse = true;
+      return true;
+    }
     hasResponse = true;
-    return true;
+    return handleLegacyInitialize(id, request, response);
+  }
+
+  if (protocolMode == ProtocolMode::Legacy) {
+    return handleLegacyRequest(id, method, request, cancellation, response,
+                               hasResponse);
   }
 
   if (!request.contains("params") || !request["params"].is_object()) {
@@ -304,6 +473,10 @@ bool McpDispatcher::handleLine(
   }
 
   const nlohmann::json& params = request["params"];
+  if (protocolMode == ProtocolMode::Undecided && params.contains("_meta") &&
+      params["_meta"].is_object()) {
+    protocolMode = ProtocolMode::Modern;
+  }
   if (!params.contains("_meta") || !params["_meta"].is_object()) {
     response = jsonRpcError(
                    id, -32602,
@@ -351,25 +524,6 @@ bool McpDispatcher::handleLine(
     return true;
   }
 
-  if (method == "server/discover") {
-    response = jsonRpcResult(id, discoverResult()).dump();
-    hasResponse = true;
-    return true;
-  }
-
-  if (method == "tools/list") {
-    response = jsonRpcResult(id, toolsListResult()).dump();
-    hasResponse = true;
-    return true;
-  }
-
-  if (method == "tools/call") {
-    return handleToolsCall(id, params, cancellation, response, hasResponse);
-  }
-
-  response = jsonRpcError(id, -32601, "Method not found: " + method,
-                          nlohmann::json())
-                 .dump();
-  hasResponse = true;
-  return true;
+  return dispatchCoreRequest(id, method, params, cancellation, response,
+                             hasResponse);
 }

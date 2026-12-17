@@ -441,6 +441,23 @@ TEST_SUITE("MCP search tool") {
     CHECK(outsideResponse["result"]["structuredContent"].value("motivo", "") ==
           "path_outside_workspace");
   }
+
+  TEST_CASE("Search of an existing empty directory succeeds with no matches") {
+    McpTestFixture fixture;
+    fixture.fs->addDirectory("/ws/empty");
+
+    json args = json::object();
+    args["path"] = "empty";
+    args["pattern"] = "PRINT";
+    json response = fixture.callTool("search_source", args, 91);
+    REQUIRE(response.contains("result"));
+    CHECK(response["result"].value("isError", false) == false);
+    const json& structured = response["result"]["structuredContent"];
+    CHECK(structured.value("ok", false) == true);
+    REQUIRE(structured["matches"].is_array());
+    CHECK(structured["matches"].empty());
+    CHECK(structured.value("scannedFiles", -1) == 0);
+  }
 }
 
 
