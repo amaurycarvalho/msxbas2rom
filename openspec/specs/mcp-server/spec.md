@@ -59,7 +59,8 @@ The server SHALL implement protocol revision `2026-07-28`. A request carrying
 another protocol version SHALL return `UnsupportedProtocolVersionError` with
 JSON-RPC code `-32022` and `data.supported` and `data.requested`. The server
 SHALL NOT implement an `initialize` handshake; an `initialize` request SHALL
-return JSON-RPC `-32601` with a message naming `2026-07-28` as supported.
+return JSON-RPC `-32601` with a message naming `2026-07-28` as supported, even
+when the request omits the per-request protocol metadata.
 
 #### Scenario: Unsupported version lists supported versions
 - **WHEN** a request declares a protocol version other than `2026-07-28`
@@ -68,7 +69,7 @@ return JSON-RPC `-32601` with a message naming `2026-07-28` as supported.
 - **AND** `error.data.requested` SHALL contain the requested version
 
 #### Scenario: Legacy initialize receives diagnostic
-- **WHEN** a client sends `initialize`
+- **WHEN** a client sends legacy `initialize` without `params._meta`
 - **THEN** the server SHALL return JSON-RPC `-32601`
 - **AND** the error message SHALL name `2026-07-28` as a supported version
 
@@ -103,6 +104,10 @@ include `resultType`, `ttlMs`, and `cacheScope`, and MAY include `nextCursor`.
 - **THEN** the result SHALL list all tools in alphabetical order
 - **AND** each tool SHALL have a `title`, strict object `inputSchema`, and complete annotations
 - **AND** the result SHALL include `ttlMs` and `cacheScope`
+
+#### Scenario: Write tool revision requirements are documented
+- **WHEN** a client lists the TinySprite and MTF write tools
+- **THEN** each description and `expectedRevision` schema property SHALL explain that replacing an existing file requires a matching expected revision
 
 #### Scenario: Unknown RPC method is reported
 - **WHEN** a client sends an unknown JSON-RPC method
@@ -174,12 +179,17 @@ the workspace SHALL be rejected.
 
 #### Scenario: Unknown or deprecated option is rejected
 - **WHEN** `compile_program` receives an unknown field or a deprecated option such as `pcode`, `turbo`, or `noStripRemLines`
-- **THEN** the server SHALL return a structured validation error with `isError: true`
+- **THEN** the server SHALL return a structured validation error without `isError`
 - **AND** compilation SHALL NOT execute
 
 #### Scenario: Output path is confined to the workspace
 - **WHEN** `compile_program` receives an `outputPath` whose resolved target is outside the workspace
 - **THEN** the server SHALL return a recoverable error
+- **AND** no artifact SHALL be written
+
+#### Scenario: Output path must be an existing directory
+- **WHEN** `compile_program` receives an `outputPath` that does not exist or is not a directory
+- **THEN** the server SHALL return a recoverable `invalid_output_path` error
 - **AND** no artifact SHALL be written
 
 ### Requirement: Return structured compilation results and snapshots
@@ -275,6 +285,11 @@ plus `nextCursor` when more results exist.
 - **THEN** matches SHALL be ordered by path, line, and column
 - **AND** each match SHALL include path, line, column, length, text, and match
 
+#### Scenario: Explicit generated or binary file is refused
+- **WHEN** `search_source` targets a generated artifact or binary resource file explicitly
+- **THEN** the server SHALL return a recoverable `generated_file` or `binary_file` error
+- **AND** it SHALL NOT return an empty success
+
 #### Scenario: Search pagination continues from cursor
 - **WHEN** `search_source` is called with a valid `cursor`
 - **THEN** it SHALL continue from that position and return `nextCursor` when more matches exist
@@ -310,10 +325,10 @@ lines, and return recoverable errors for invalid or unsafe patterns.
 
 `tools/call` SHALL return `resultType: "complete"` with `structuredContent` and
 a text content block containing readable text and serialized JSON. Recoverable
-domain errors SHALL return `ok: false`, `motivo`, `detalhe`, and `dica` in
-`structuredContent` without `isError`. Schema validation failures and untreated
-internal failures SHALL return `isError: true` with structured error content,
-and internal failures SHALL leave the server serving later requests.
+domain errors and agent-correctable validation errors SHALL return `ok: false`,
+`motivo`, `detalhe`, and `dica` in `structuredContent` without `isError`.
+Untreated internal failures SHALL return `isError: true` with structured error
+content and SHALL leave the server serving later requests.
 
 #### Scenario: Valid tool call returns deterministic structured content
 - **WHEN** `tools/call` executes a valid tool operation
@@ -328,7 +343,7 @@ and internal failures SHALL leave the server serving later requests.
 
 #### Scenario: Invalid tool arguments are refused
 - **WHEN** a tool call supplies arguments that violate the tool input schema
-- **THEN** the server SHALL return a structured validation error with `isError: true`
+- **THEN** the server SHALL return a structured validation error without `isError`
 - **AND** the operation SHALL NOT execute
 
 #### Scenario: Internal failure preserves the server
@@ -383,7 +398,7 @@ the memory and screenshot readers SHALL be read-only and idempotent.
 
 #### Scenario: Invalid debug arguments are rejected
 - **WHEN** a client calls any debug tool with arguments that violate its input schema
-- **THEN** the server SHALL return a structured validation error with `isError: true`
+- **THEN** the server SHALL return a structured validation error without `isError`
 - **AND** the operation SHALL NOT execute
 
 ### Requirement: Capture a workspace ROM with openMSX
@@ -675,7 +690,7 @@ idempotent; the write and edit tools SHALL be mutating.
 
 #### Scenario: Invalid TinySprite arguments are rejected
 - **WHEN** a client calls a TinySprite tool with arguments that violate its input schema
-- **THEN** the server SHALL return a structured validation error with `isError: true`
+- **THEN** the server SHALL return a structured validation error without `isError`
 - **AND** the operation SHALL NOT execute
 
 ### Requirement: Read TinySprite text documents
@@ -820,7 +835,7 @@ The server SHALL expose `get_mtf_palette`, `write_mtf_palette`, `edit_mtf_palett
 
 #### Scenario: Invalid MTF arguments are rejected
 - **WHEN** a client calls any MTF tool with arguments that violate its input schema
-- **THEN** the server SHALL return a structured validation error with `isError: true`
+- **THEN** the server SHALL return a structured validation error without `isError`
 - **AND** the operation SHALL NOT execute
 
 ### Requirement: Read MSX Tile Forge resources
@@ -955,7 +970,7 @@ The server SHALL expose `get_compiler_reference` in deterministic `tools/list` o
 
 ### Requirement: Query the reference by section or entry name
 
-`get_compiler_reference` SHALL accept an optional `section` selector and an optional case-insensitive `name` lookup supporting aliases. With no arguments it SHALL return the overview. Unknown entries SHALL return recoverable reference errors, while schema violations SHALL return structured validation errors.
+`get_compiler_reference` SHALL accept an optional `section` selector and an optional case-insensitive `name` lookup supporting aliases. With no arguments it SHALL return the overview. Unknown entries SHALL return recoverable reference errors, while schema violations SHALL return recoverable structured validation errors without `isError`.
 
 #### Scenario: Overview is returned by default
 
@@ -965,7 +980,7 @@ The server SHALL expose `get_compiler_reference` in deterministic `tools/list` o
 
 #### Scenario: Sections return targeted documentation
 
-- **WHEN** `get_compiler_reference` receives a valid `section` such as `statements`, `functions`, `specialCommands`, `dataTypes`, `limitations`, or `formats`
+- **WHEN** `get_compiler_reference` receives a valid `section` such as `statements`, `functions`, `specialCommands`, `dataTypes`, `limitations`, `formats`, or `openmsxSetup`
 - **THEN** it SHALL return that section's documentation and entries
 - **AND** command and function entries SHALL include purpose, syntax, and parameters
 
@@ -978,7 +993,7 @@ The server SHALL expose `get_compiler_reference` in deterministic `tools/list` o
 #### Scenario: Invalid reference arguments are rejected
 
 - **WHEN** `get_compiler_reference` receives an unsupported section, empty name, or unknown field
-- **THEN** schema validation SHALL return `isError: true`
+- **THEN** the server SHALL return a recoverable structured validation error without `isError`
 - **AND** the request SHALL NOT produce reference data
 
 ### Requirement: Document MCP server activation for coding agents
@@ -990,6 +1005,12 @@ The project SHALL provide `doc/misc/mcp-server.md` as the detailed guide for con
 - **WHEN** a developer or agent reads `doc/misc/mcp-server.md`
 - **THEN** it SHALL explain manual activation, how to instruct an agent to activate and configure the server, protocol/workspace behavior, tool usage, and technical details moved from README
 - **AND** it SHALL document `get_compiler_reference` and the offline compiler reference workflow
+
+#### Scenario: openMSX setup guidance is documented
+
+- **WHEN** a developer or agent reads `doc/misc/mcp-server.md`
+- **THEN** it SHALL document the `openmsxSetup` reference section and that the server exposes the openMSX configuration guide through `get_compiler_reference`
+- **AND** the guide SHALL cover JSON configuration, validation, `--mcp-config` launch, verification, and environment-variable precedence
 
 #### Scenario: README remains concise and linked
 
@@ -1152,3 +1173,55 @@ A JSON `settingsPath` SHALL be accepted as an absolute path or resolved relative
 - **WHEN** a user encounters a configuration startup failure
 - **THEN** the guide SHALL identify invalid JSON, schema violations, unknown fields, and Flatpak conflicts as error cases
 - **AND** it SHALL state that errors are reported on stderr with a non-zero exit
+
+### Requirement: Reject control characters in workspace paths
+
+Workspace path resolution SHALL reject paths containing control characters,
+including NUL bytes, before canonicalization or filesystem access.
+
+#### Scenario: Control characters in paths are rejected
+- **WHEN** a tool receives a path containing a NUL byte or another control character
+- **THEN** the server SHALL return a recoverable `invalid_path` error
+- **AND** no filesystem operation SHALL act on a truncated path
+
+### Requirement: Generate Tcl capture scripts compatible with Tcl 8 and Tcl 9
+
+Generated openMSX capture Tcl scripts SHALL avoid Tcl-8-only encoding options
+and SHALL configure binary artifact channels in a way supported by both Tcl 8.x
+and Tcl 9.x emulator builds.
+
+#### Scenario: Capture runs with Tcl 9 openMSX
+- **WHEN** `capture_msx_memory` runs with an openMSX build using Tcl 9 and writes binary artifacts
+- **THEN** the generated Tcl SHALL configure binary channel translation without the removed `-encoding binary` option
+- **AND** the capture SHALL complete without an encoding error or timeout
+
+#### Scenario: Capture runs with Tcl 8 openMSX
+- **WHEN** `capture_msx_memory` runs with an openMSX build using Tcl 8
+- **THEN** the capture SHALL complete with byte-exact RAM and optional VRAM artifacts
+
+### Requirement: Expose embedded openMSX setup guidance to agents
+
+The server SHALL expose an embedded `openmsxSetup` section from
+`get_compiler_reference` that guides agents through detecting openMSX, creating
+and validating a `--mcp-config` JSON file, launching the server, and verifying
+the connection. `server/discover` instructions and the `emulator_not_found`
+capture error hint SHALL point agents to that section. The guidance SHALL state
+that a running server cannot modify its own startup configuration or restart
+itself.
+
+#### Scenario: openMSX setup section is available offline
+
+- **WHEN** a client calls `get_compiler_reference` with `section: "openmsxSetup"`
+- **THEN** it SHALL return deterministic embedded guidance without reading workspace files or external resources
+- **AND** the guidance SHALL cover native and Flatpak openMSX detection, `version: 1`, `tools.openmsx`, the `flatpakApp` conflict, `settingsPath` resolution, `--mcp-config` launch, `server/discover`/`tools/list` verification, and environment-variable precedence
+- **AND** it SHALL explain that the configuration is read only at startup and requires restarting the MCP server
+
+#### Scenario: Discovery instructions point to setup guidance
+
+- **WHEN** a client calls `server/discover`
+- **THEN** the result instructions SHALL mention `get_compiler_reference` with section `openmsxSetup` for configuring openMSX
+
+#### Scenario: Missing openMSX executable points to setup guidance
+
+- **WHEN** `capture_msx_memory` fails because the openMSX executable cannot be launched
+- **THEN** the recoverable error SHALL retain `motivo: "emulator_not_found"` and SHALL include a hint pointing to `get_compiler_reference` section `openmsxSetup`
