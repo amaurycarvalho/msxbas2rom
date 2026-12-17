@@ -1,5 +1,5 @@
 Name: msxbas2rom
-Version: 1.6.1
+Version: 1.7.0
 Release: 1%{?dist}
 Summary: MSX-BASIC to ROM compiler
 
@@ -34,5 +34,5 @@ install -m 0755 msxbas2rom %{buildroot}/usr/bin/msxbas2rom
 /usr/bin/msxbas2rom
 
 %changelog
-* Tue Dec 15 2026 Amaury Carvalho <amauryspires@gmail.com>
-- Changelog: https://github.com/amaurycarvalho/msxbas2rom/blob/v1.6.1/CHANGELOG.md
+* Thu Dec 17 2026 Amaury Carvalho <amauryspires@gmail.com>
+- Changelog: https://github.com/amaurycarvalho/msxbas2rom/blob/v1.7.0/CHANGELOG.md
