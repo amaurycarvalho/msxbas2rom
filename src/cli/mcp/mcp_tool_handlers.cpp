@@ -2905,7 +2905,8 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
     json props = json::object();
     props["section"] =
         enumSchema({"overview", "msxBasic", "statements", "functions",
-                    "specialCommands", "dataTypes", "limitations", "formats"});
+                    "specialCommands", "dataTypes", "limitations", "formats",
+                    "openmsxSetup"});
     props["name"] = stringSchema(1);
 
     McpToolDefinition tool;
@@ -2913,11 +2914,12 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
     tool.title = "Read the embedded compiler reference";
     tool.description =
         "Read a compact offline reference for MSX-BASIC and msxbas2rom "
-        "compiler syntax. Use section to browse supported statements, "
-        "functions, special CMD commands, data types, limitations, and ROM "
-        "or symbol formats, or name to look up a command/function/alias. "
-        "The catalog is embedded in the server and needs no workspace, files, "
-        "or network access.";
+        "compiler syntax, or use section openmsxSetup for agent guidance on "
+        "configuring openMSX with a JSON file and --mcp-config. Use section "
+        "to browse supported statements, functions, special CMD commands, "
+        "data types, limitations, ROM or symbol formats, and openMSX setup, "
+        "or name to look up a command/function/alias. The catalog is embedded "
+        "in the server and needs no workspace, files, or network access.";
     tool.inputSchema = toolInputSchema(props, {});
     tool.readOnlyHint = true;
     tool.destructiveHint = false;
@@ -2973,7 +2975,8 @@ void McpToolHandlers::registerTools(McpToolRegistry& registry) {
               "reference_not_found",
               "Compiler reference section '" + sectionId + "' was not found.",
               "Use overview, msxBasic, statements, functions, "
-              "specialCommands, dataTypes, limitations, or formats.");
+              "specialCommands, dataTypes, limitations, formats, or "
+              "openmsxSetup.");
         }
         matchedEntries = section->entries;
         title = section->title;

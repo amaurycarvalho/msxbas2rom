@@ -39,6 +39,10 @@ TEST_SUITE("MCP protocol") {
     CHECK(result.contains("capabilities"));
     CHECK(result.contains("ttlMs"));
     CHECK(result.contains("cacheScope"));
+    CHECK(result.value("instructions", "").find("openmsxSetup") !=
+          std::string::npos);
+    CHECK(result.value("instructions", "").find("get_compiler_reference") !=
+          std::string::npos);
     CHECK(result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] ==
           "msxbas2rom");
     CHECK(result["_meta"]["io.modelcontextprotocol/serverInfo"]["version"] ==

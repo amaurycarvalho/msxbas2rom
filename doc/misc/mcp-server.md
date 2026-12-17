@@ -91,7 +91,10 @@ Suggested agent checklist:
 ### Configuring openMSX with a JSON file for `--mcp-config`
 
 An agent can also configure the openMSX launcher through a JSON file passed to
-`--mcp-config`. Give it instructions similar to the following:
+`--mcp-config`. The running MCP server exposes the same guidance offline via
+`get_compiler_reference` with `section: "openmsxSetup"`; `server/discover`
+instructions and the `emulator_not_found` capture error hint point agents to
+that section. Give an agent instructions similar to the following:
 
 ```text
 Configure openMSX for the msxbas2rom embedded MCP server using a JSON file and
@@ -171,7 +174,11 @@ msxbas2rom --mcp --workspace <project-root> --mcp-config <config.json>
 
 - No arguments returns the `overview` section, available sections, and counts.
 - `section` selects `overview`, `msxBasic`, `statements`, `functions`,
-  `specialCommands`, `dataTypes`, `limitations`, or `formats`.
+  `specialCommands`, `dataTypes`, `limitations`, `formats`, or `openmsxSetup`.
+- `openmsxSetup` returns embedded agent guidance for detecting openMSX,
+  creating and validating a `--mcp-config` JSON file, launching the server,
+  verifying the connection, and environment-variable precedence; it notes
+  that configuration changes require restarting the server.
 - `name` performs a case-insensitive lookup by statement/function/`CMD` name
   or alias (`?`, `_`, `SPACE$`/`SPC`, `USR0`-`USR9`, and `CMD MTF` style names).
 - Command and function entries include purpose, syntax, parameters, aliases,

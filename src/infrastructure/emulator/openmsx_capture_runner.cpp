@@ -538,7 +538,9 @@ bool OpenMsxCaptureRunner::execute(
     result.errorMessage = process.error.empty() ? "Cannot launch openMSX"
                                                 : process.error;
     result.errorHint =
-        "Check OPENMSX_EXECUTABLE, OPENMSX_FLATPAK_APP, or OPENMSX_ARGS.";
+        "Check OPENMSX_EXECUTABLE, OPENMSX_FLATPAK_APP, or OPENMSX_ARGS, or "
+        "call get_compiler_reference with section openmsxSetup for setup "
+        "guidance.";
     return false;
   }
   if (!process.error.empty() || process.exitCode != 0) {

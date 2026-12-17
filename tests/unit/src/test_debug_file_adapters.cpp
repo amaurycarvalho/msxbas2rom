@@ -315,6 +315,10 @@ TEST_SUITE("Debug asset and process file adapters") {
     DebugCaptureExecutionResult missingResult;
     CHECK(missingRunner.execute(request, nullptr, missingResult) == false);
     CHECK(missingResult.errorCode == "emulator_not_found");
+    CHECK(missingResult.errorHint.find("get_compiler_reference") !=
+          std::string::npos);
+    CHECK(missingResult.errorHint.find("openmsxSetup") !=
+          std::string::npos);
     CHECK(directoryHasRunDirectory(temp.path()) == false);
 
     OpenMsxLauncherConfig sleeperConfig;

@@ -69,8 +69,9 @@ nlohmann::json McpDispatcher::discoverResult() const {
       "get_compilation_debug.resources to discover compiled resource indices "
       "for FILE and SPRITE LOAD. Capture runtime state with "
       "capture_msx_memory, inspect memory with read_msx_memory, and fetch "
-      "screenshots with get_msx_screenshot. Use explicit compilationId and "
-      "captureId handles returned by those tools.";
+      "screenshots with get_msx_screenshot. To configure openMSX, call "
+      "get_compiler_reference with section openmsxSetup. Use explicit "
+      "compilationId and captureId handles returned by those tools.";
   result["_meta"] = baseMeta();
   return result;
 }

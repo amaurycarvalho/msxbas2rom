@@ -56,6 +56,14 @@ TEST_SUITE("MCP compiler reference") {
     CHECK(annotations.value("destructiveHint", true) == false);
     CHECK(annotations.value("idempotentHint", false) == true);
     CHECK(annotations.value("openWorldHint", true) == false);
+    CHECK((*tool).value("description", "").find("openmsxSetup") !=
+          std::string::npos);
+    bool hasSetupSection = false;
+    const json& sectionEnum = (*tool)["inputSchema"]["properties"]["section"]["enum"];
+    for (std::size_t i = 0; i < sectionEnum.size(); i++) {
+      if (sectionEnum[i] == "openmsxSetup") hasSetupSection = true;
+    }
+    CHECK(hasSetupSection);
   }
 
   TEST_CASE("Reference overview and all sections return embedded content") {
@@ -69,15 +77,17 @@ TEST_SUITE("MCP compiler reference") {
     CHECK(overviewStructured.value("title", "").size() > 0);
     CHECK(overviewStructured.value("content", "").size() > 0);
     CHECK(overviewStructured["entries"].size() == 0);
-    CHECK(overviewStructured["availableSections"].size() == 8);
+    CHECK(overviewStructured["availableSections"].size() == 9);
+    CHECK(overviewStructured.value("content", "").find("openmsxSetup") !=
+          std::string::npos);
     CHECK(overviewStructured["counts"].value("statements", 0) > 50);
     CHECK(overviewStructured["counts"].value("functions", 0) > 50);
     CHECK(overviewStructured["counts"].value("specialCommands", 0) == 42);
 
     const char* sections[] = {"msxBasic", "statements", "functions",
                               "specialCommands", "dataTypes", "limitations",
-                              "formats"};
-    for (std::size_t i = 0; i < 7; i++) {
+                              "formats", "openmsxSetup"};
+    for (std::size_t i = 0; i < 8; i++) {
       json args = json::object();
       args["section"] = sections[i];
       json response = referenceCall(fixture, args, 20 + static_cast<int>(i));
@@ -91,10 +101,22 @@ TEST_SUITE("MCP compiler reference") {
       if (std::string(sections[i]) == "msxBasic" ||
           std::string(sections[i]) == "dataTypes" ||
           std::string(sections[i]) == "limitations" ||
-          std::string(sections[i]) == "formats") {
+          std::string(sections[i]) == "formats" ||
+          std::string(sections[i]) == "openmsxSetup") {
         CHECK(structured.value("content", "").size() > 0);
       } else {
         CHECK(structured["entries"].size() > 0);
+      }
+      if (std::string(sections[i]) == "openmsxSetup") {
+        const std::string setupContent = structured.value("content", "");
+        const char* requiredTokens[] = {
+            "org.openmsx.openMSX", "version", "tools.openmsx", "flatpakApp",
+            "settingsPath", "--mcp-config", "server/discover", "tools/list",
+            "OPENMSX_EXECUTABLE", "OPENMSX_FLATPAK_APP",
+            "MSX_DEBUG_SETTINGS", "restart"};
+        for (std::size_t j = 0; j < 12; j++) {
+          CHECK(setupContent.find(requiredTokens[j]) != std::string::npos);
+        }
       }
     }
 
