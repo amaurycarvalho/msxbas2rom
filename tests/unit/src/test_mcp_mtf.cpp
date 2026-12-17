@@ -182,14 +182,14 @@ TEST_SUITE("MCP MTF tools") {
     McpTestFixture fixture;
     json missingPath = json::object();
     json response = fixture.callTool("get_mtf_palette", missingPath, 2);
-    CHECK(response["result"].value("isError", false) == true);
+    CHECK(response["result"].value("isError", false) == false);
     CHECK(response["result"]["structuredContent"].value("motivo", "") ==
           "invalid_arguments");
 
     json paletteArgs = makePaletteArgs("gfx.SC4Pal");
     paletteArgs["colors"][0]["r"] = 8;
     response = fixture.callTool("write_mtf_palette", paletteArgs, 3);
-    CHECK(response["result"].value("isError", false) == true);
+    CHECK(response["result"].value("isError", false) == false);
     CHECK(response["result"]["structuredContent"].value("motivo", "") ==
           "invalid_arguments");
 
@@ -200,7 +200,7 @@ TEST_SUITE("MCP MTF tools") {
     operation["index"] = 1;
     badOperation["operation"] = operation;
     response = fixture.callTool("edit_mtf_palette", badOperation, 4);
-    CHECK(response["result"].value("isError", false) == true);
+    CHECK(response["result"].value("isError", false) == false);
     CHECK(response["result"]["structuredContent"].value("motivo", "") ==
           "invalid_arguments");
 
@@ -210,14 +210,14 @@ TEST_SUITE("MCP MTF tools") {
     badOperation["path"] = "gfx.SC4Tiles";
     badOperation["operation"] = operation;
     response = fixture.callTool("edit_mtf_tileset", badOperation, 5);
-    CHECK(response["result"].value("isError", false) == true);
+    CHECK(response["result"].value("isError", false) == false);
     CHECK(response["result"]["structuredContent"].value("motivo", "") ==
           "invalid_arguments");
 
     json unknownField = makePaletteArgs("gfx.SC4Pal");
     unknownField["extra"] = true;
     response = fixture.callTool("write_mtf_palette", unknownField, 6);
-    CHECK(response["result"].value("isError", false) == true);
+    CHECK(response["result"].value("isError", false) == false);
   }
 
   TEST_CASE("Palette and tileset tools read, write, edit, and guard revisions") {
@@ -411,7 +411,7 @@ TEST_SUITE("MCP MTF tools") {
     superIndexArgs["offset"] = 0;
     json conflict =
         fixture.callTool("get_mtf_supertiles", superIndexArgs, 35);
-    CHECK(conflict["result"].value("isError", false) == true);
+    CHECK(conflict["result"].value("isError", false) == false);
     CHECK(conflict["result"]["structuredContent"].value("motivo", "") ==
           "invalid_arguments");
 

@@ -55,6 +55,12 @@ bool WorkspacePathResolver::resolveCandidate(const std::string& input,
                                              std::string& canonical,
                                              WorkspaceError& error) const {
   exists = false;
+  if (workspace_path::hasControlCharacters(input)) {
+    error = WorkspaceError(
+        "invalid_path", "Path contains control characters",
+        "Provide a workspace-relative path without control characters.");
+    return false;
+  }
   std::string candidate = workspace_path::normalizeSeparators(input);
   if (!workspace_path::isAbsolute(candidate)) {
     if (!referencingFile.empty()) {
@@ -107,6 +113,12 @@ bool WorkspacePathResolver::resolvePath(const std::string& input,
   if (input.empty()) {
     error = WorkspaceError("invalid_path", "Path must not be empty",
                            "Provide a workspace-relative path.");
+    return false;
+  }
+  if (workspace_path::hasControlCharacters(input)) {
+    error = WorkspaceError(
+        "invalid_path", "Path contains control characters",
+        "Provide a workspace-relative path without control characters.");
     return false;
   }
 

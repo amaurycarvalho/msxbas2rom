@@ -135,12 +135,23 @@ TEST_SUITE("MCP compilation tools") {
           "path_outside_workspace");
     CHECK(result["structuredContent"].contains("compilationId") == false);
 
+    json missingOutput = json::object();
+    missingOutput["path"] = "program.bas";
+    missingOutput["outputPath"] = "missing_dir";
+    json missingOutputResponse =
+        fixture.callTool("compile_program", missingOutput, 311);
+    CHECK(missingOutputResponse["result"].value("isError", false) == false);
+    CHECK(missingOutputResponse["result"]["structuredContent"].value(
+              "ok", true) == false);
+    CHECK(missingOutputResponse["result"]["structuredContent"].value(
+              "motivo", "") == "invalid_output_path");
+
     json deprecated = json::object();
     deprecated["path"] = "program.bas";
     deprecated["pcode"] = true;
     json deprecatedResponse = fixture.callTool("compile_program", deprecated,
                                                32);
-    CHECK(deprecatedResponse["result"].value("isError", false) == true);
+    CHECK(deprecatedResponse["result"].value("isError", false) == false);
     CHECK(deprecatedResponse["result"]["structuredContent"].value("motivo", "") ==
           "invalid_arguments");
     CHECK(deprecatedResponse["result"]["structuredContent"].contains(
@@ -151,7 +162,7 @@ TEST_SUITE("MCP compilation tools") {
     invalidArgs["compileMode"] = "pcoded";
     json invalidResponse = fixture.callTool("compile_program", invalidArgs,
                                             33);
-    CHECK(invalidResponse["result"].value("isError", false) == true);
+    CHECK(invalidResponse["result"].value("isError", false) == false);
   }
 
   TEST_CASE("Snapshots report unknown, failed, and stale handles") {
@@ -303,10 +314,10 @@ TEST_SUITE("MCP workspace tools") {
       search["pattern"] = "x";
       json searchRefused = fixture.callTool("search_source", search, 591);
       CHECK(searchRefused["result"].value("isError", false) == false);
-      CHECK(searchRefused["result"]["structuredContent"].value("ok", false) ==
-            true);
-      CHECK(searchRefused["result"]["structuredContent"]["matches"].size() ==
-            0);
+      CHECK(searchRefused["result"]["structuredContent"].value("ok", true) ==
+            false);
+      CHECK(searchRefused["result"]["structuredContent"].value("motivo", "") ==
+            "binary_file");
     }
 
     json generatedArgs = json::object();
@@ -315,6 +326,17 @@ TEST_SUITE("MCP workspace tools") {
     json generatedResult = fixture.callTool("get_line", generatedArgs, 60);
     CHECK(generatedResult["result"]["structuredContent"].value("motivo", "") ==
           "generated_file");
+
+    json generatedSearch = json::object();
+    generatedSearch["path"] = "out.rom";
+    generatedSearch["pattern"] = "x";
+    json generatedSearchResult =
+        fixture.callTool("search_source", generatedSearch, 601);
+    CHECK(generatedSearchResult["result"].value("isError", false) == false);
+    CHECK(generatedSearchResult["result"]["structuredContent"].value(
+              "ok", true) == false);
+    CHECK(generatedSearchResult["result"]["structuredContent"].value(
+              "motivo", "") == "generated_file");
 
     json outsideArgs = json::object();
     outsideArgs["path"] = "../outside.txt";
@@ -327,7 +349,7 @@ TEST_SUITE("MCP workspace tools") {
     json missingPath = json::object();
     missingPath["line"] = 1;
     json schemaResult = fixture.callTool("get_line", missingPath, 62);
-    CHECK(schemaResult["result"].value("isError", false) == true);
+    CHECK(schemaResult["result"].value("isError", false) == false);
     CHECK(schemaResult["result"]["structuredContent"].value("motivo", "") ==
           "invalid_arguments");
   }
@@ -423,6 +445,70 @@ TEST_SUITE("MCP search tool") {
 
 
 TEST_SUITE("MCP tool inventory") {
+  TEST_CASE("Write tools document revision requirements") {
+    McpTestFixture fixture;
+    json response = fixture.request("tools/list", json::object(), 101);
+    REQUIRE(response.contains("result"));
+    const json& tools = response["result"]["tools"];
+    const char* writeTools[] = {
+        "write_tiny_sprite", "write_mtf_palette", "write_mtf_tileset",
+        "write_mtf_supertiles", "write_mtf_map"};
+    for (std::size_t i = 0; i < 5; i++) {
+      bool found = false;
+      for (std::size_t j = 0; j < tools.size(); j++) {
+        if (tools[j].value("name", "") != writeTools[i]) continue;
+        found = true;
+        CHECK(tools[j].value("description", "").find("expectedRevision") !=
+              std::string::npos);
+        const json& revision =
+            tools[j]["inputSchema"]["properties"]["expectedRevision"];
+        CHECK(revision.value("type", "") == "string");
+        CHECK(revision.value("description", "").find("revision") !=
+              std::string::npos);
+      }
+      CHECK(found);
+    }
+  }
+
+  TEST_CASE("Control characters in tool paths are rejected") {
+    McpTestFixture fixture;
+    fixture.addText("hello.bas", "10 PRINT \"HELLO\"\n20 END\n");
+    std::string nulPath = std::string("hello.bas") + '\0' + ".txt";
+
+    json lineArgs = json::object();
+    lineArgs["path"] = nulPath;
+    json lineResponse = fixture.callTool("get_lines", lineArgs, 200);
+    CHECK(lineResponse["result"].value("isError", false) == false);
+    CHECK(lineResponse["result"]["structuredContent"].value("ok", true) ==
+          false);
+    CHECK(lineResponse["result"]["structuredContent"].value("motivo", "") ==
+          "invalid_path");
+
+    json searchArgs = json::object();
+    searchArgs["path"] = nulPath;
+    searchArgs["pattern"] = "HELLO";
+    json searchResponse = fixture.callTool("search_source", searchArgs, 201);
+    CHECK(searchResponse["result"].value("isError", false) == false);
+    CHECK(searchResponse["result"]["structuredContent"].value("motivo", "") ==
+          "invalid_path");
+
+    json compileArgs = json::object();
+    compileArgs["path"] = nulPath;
+    json compileResponse =
+        fixture.callTool("compile_program", compileArgs, 202);
+    CHECK(compileResponse["result"].value("isError", false) == false);
+    CHECK(compileResponse["result"]["structuredContent"].value("motivo", "") ==
+          "invalid_path");
+
+    json spriteArgs = json::object();
+    spriteArgs["path"] = std::string("hero.spr") + '\0' + ".txt";
+    json spriteResponse =
+        fixture.callTool("get_tiny_sprite", spriteArgs, 203);
+    CHECK(spriteResponse["result"].value("isError", false) == false);
+    CHECK(spriteResponse["result"]["structuredContent"].value("motivo", "") ==
+          "invalid_path");
+  }
+
   TEST_CASE("Tool list contains all 28 registered tools") {
     McpTestFixture fixture;
     json response = fixture.request("tools/list", json::object(), 100);

@@ -180,7 +180,7 @@ bool McpDispatcher::handleToolsCall(
   std::string validationError;
   if (!registry->validateArguments(*tool, arguments, validationError)) {
     McpToolOutcome outcome;
-    outcome.isError = true;
+    outcome.isError = false;
     outcome.message = "Invalid tool arguments";
     outcome.structuredContent["ok"] = false;
     outcome.structuredContent["motivo"] = "invalid_arguments";
@@ -281,6 +281,18 @@ bool McpDispatcher::handleLine(
     return true;
   }
 
+  if (method == "initialize") {
+    response = jsonRpcError(
+                   id, -32601,
+                   "Method not found: initialize; protocol version " +
+                       std::string(kProtocolVersion) +
+                       " is supported without an initialize handshake",
+                   nlohmann::json())
+                   .dump();
+    hasResponse = true;
+    return true;
+  }
+
   if (!request.contains("params") || !request["params"].is_object()) {
     response = jsonRpcError(id, -32602,
                             "Invalid params: params must be an object",
@@ -333,18 +345,6 @@ bool McpDispatcher::handleLine(
     data["supported"] = supported;
     data["requested"] = requestedVersion;
     response = jsonRpcError(id, -32022, "Unsupported protocol version", data)
-                   .dump();
-    hasResponse = true;
-    return true;
-  }
-
-  if (method == "initialize") {
-    response = jsonRpcError(
-                   id, -32601,
-                   "Method not found: initialize; protocol version " +
-                       std::string(kProtocolVersion) +
-                       " is supported without an initialize handshake",
-                   nlohmann::json())
                    .dump();
     hasResponse = true;
     return true;

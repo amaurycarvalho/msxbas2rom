@@ -182,19 +182,19 @@ TEST_SUITE("MCP compiler reference") {
     json badSection = json::object();
     badSection["section"] = "not-a-section";
     json badSectionResponse = referenceCall(fixture, badSection, 50);
-    CHECK(badSectionResponse["result"].value("isError", false) == true);
+    CHECK(badSectionResponse["result"].value("isError", false) == false);
     CHECK(badSectionResponse["result"]["structuredContent"].value(
               "motivo", "") == "invalid_arguments");
 
     json emptyName = json::object();
     emptyName["name"] = "";
     json emptyNameResponse = referenceCall(fixture, emptyName, 51);
-    CHECK(emptyNameResponse["result"].value("isError", false) == true);
+    CHECK(emptyNameResponse["result"].value("isError", false) == false);
 
     json unknownField = json::object();
     unknownField["offset"] = 0;
     json unknownFieldResponse = referenceCall(fixture, unknownField, 52);
-    CHECK(unknownFieldResponse["result"].value("isError", false) == true);
+    CHECK(unknownFieldResponse["result"].value("isError", false) == false);
   }
 
   TEST_CASE("Reference output is deterministic and workspace-independent") {

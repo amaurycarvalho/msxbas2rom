@@ -6,6 +6,7 @@
 namespace workspace_path {
 
 std::string normalizeSeparators(const std::string& path);
+bool hasControlCharacters(const std::string& path);
 bool isAbsolute(const std::string& path);
 std::string lexicallyNormalize(const std::string& path);
 std::string parent(const std::string& path);

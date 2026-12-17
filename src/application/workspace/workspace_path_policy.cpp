@@ -43,6 +43,14 @@ std::string normalizeSeparators(const std::string& path) {
   return result;
 }
 
+bool hasControlCharacters(const std::string& path) {
+  for (std::size_t i = 0; i < path.size(); i++) {
+    unsigned char c = static_cast<unsigned char>(path[i]);
+    if (c < 0x20 || c == 0x7F) return true;
+  }
+  return false;
+}
+
 bool isAbsolute(const std::string& rawPath) {
   std::string path = normalizeSeparators(rawPath);
   if (path.empty()) return false;

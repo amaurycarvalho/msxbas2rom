@@ -135,6 +135,19 @@ TEST_SUITE("MCP protocol") {
     REQUIRE(hasErrorCode(response, -32601));
     CHECK(std::string(response["error"]["message"].get<std::string>())
               .find("2026-07-28") != std::string::npos);
+
+    json legacyParams = json::object();
+    legacyParams["protocolVersion"] = "2025-06-18";
+    legacyParams["capabilities"] = json::object();
+    json legacyClient = json::object();
+    legacyClient["name"] = "legacy-client";
+    legacyClient["version"] = "1";
+    legacyParams["clientInfo"] = legacyClient;
+    response = fixture.dispatchLine(
+        makeMcpRequest("initialize", legacyParams, 3, false).dump());
+    REQUIRE(hasErrorCode(response, -32601));
+    CHECK(std::string(response["error"]["message"].get<std::string>())
+              .find("2026-07-28") != std::string::npos);
   }
 
   TEST_CASE("Malformed requests and unknown methods keep channel alive") {
@@ -172,7 +185,7 @@ TEST_SUITE("MCP protocol") {
     CHECK(hasResponse == false);
   }
 
-  TEST_CASE("Tool schema validation and internal failures use isError") {
+  TEST_CASE("Tool schema validation is recoverable and internal failures use isError") {
     McpTestFixture fixture;
 
     json compileArgs = json::object();
@@ -181,7 +194,7 @@ TEST_SUITE("MCP protocol") {
     json response = fixture.callTool("compile_program", compileArgs, 1);
     REQUIRE(response.contains("result"));
     const json& result = response["result"];
-    CHECK(result.value("isError", false) == true);
+    CHECK(result.value("isError", false) == false);
     CHECK(result["structuredContent"].value("ok", true) == false);
     CHECK(result["structuredContent"].value("motivo", "") ==
           "invalid_arguments");

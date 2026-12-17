@@ -741,7 +741,7 @@ TEST_SUITE("MCP debug tools") {
     breakpoint["condition"] = "[pc_in_slot X X 2]";
     rawCondition["breakpoints"] = json::array({breakpoint});
     json rawResponse = fixture.callTool("capture_msx_memory", rawCondition, 1);
-    CHECK(rawResponse["result"].value("isError", false) == true);
+    CHECK(rawResponse["result"].value("isError", false) == false);
     CHECK(rawResponse["result"]["structuredContent"].value("motivo", "") ==
           "invalid_arguments");
 
@@ -750,14 +750,14 @@ TEST_SUITE("MCP debug tools") {
     executableArg["openmsxExecutable"] = "/bin/sh";
     json executableResponse =
         fixture.callTool("capture_msx_memory", executableArg, 2);
-    CHECK(executableResponse["result"].value("isError", false) == true);
+    CHECK(executableResponse["result"].value("isError", false) == false);
 
     json negativeDelay = json::object();
     negativeDelay["path"] = "program.rom";
     negativeDelay["delaySeconds"] = -1;
     json delayResponse =
         fixture.callTool("capture_msx_memory", negativeDelay, 3);
-    CHECK(delayResponse["result"].value("isError", false) == true);
+    CHECK(delayResponse["result"].value("isError", false) == false);
 
     int callsBefore = fixture.debugCaptureRunner->calls;
     json badKey = json::object();
@@ -768,7 +768,7 @@ TEST_SUITE("MCP debug tools") {
     event["key"] = "NOT_A_KEY";
     badKey["input"] = json::array({event});
     json badKeyResponse = fixture.callTool("capture_msx_memory", badKey, 4);
-    CHECK(badKeyResponse["result"].value("isError", false) == true);
+    CHECK(badKeyResponse["result"].value("isError", false) == false);
     CHECK(badKeyResponse["result"]["structuredContent"].value("motivo", "") ==
           "unsupported_input_key");
     CHECK(fixture.debugCaptureRunner->calls == callsBefore);

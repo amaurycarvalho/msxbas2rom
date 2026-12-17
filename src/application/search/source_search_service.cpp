@@ -133,6 +133,39 @@ bool SourceSearchService::search(
     return false;
   }
 
+  if (!fs->isDirectory(canonicalPath)) {
+    if (!fs->isRegularFile(canonicalPath)) {
+      error = WorkspaceError("not_a_file",
+                             "Path is not a regular file: " + path,
+                             "Select a workspace text file or directory.");
+      return false;
+    }
+    std::string fileContent;
+    std::string readError;
+    if (!fs->readText(canonicalPath, fileContent, readError)) {
+      error = WorkspaceError(
+          "read_error",
+          readError.empty() ? "Cannot read file: " + path : readError,
+          "Check file permissions and encoding.");
+      return false;
+    }
+    WorkspaceFileKind kind =
+        WorkspaceFileClassifier::classify(canonicalPath, fileContent, true);
+    if (kind == WorkspaceFileKind::Generated) {
+      error = WorkspaceError(
+          "generated_file",
+          "Generated artifact is not editable as text: " + path,
+          "Choose a source or resource file instead.");
+      return false;
+    }
+    if (kind == WorkspaceFileKind::Binary) {
+      error = WorkspaceError(
+          "binary_file", "Binary resource is not editable as text: " + path,
+          "Use a specialized tool for this resource when available.");
+      return false;
+    }
+  }
+
   std::string startRelative;
   int startLine = 1;
   int startColumn = 1;
