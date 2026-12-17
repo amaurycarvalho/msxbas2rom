@@ -42,6 +42,7 @@ else
  ifeq ($(UNAME_S),Linux)
    OSFLAG += -D LINUX -pthread
    LDFLAGS += -pthread
+   LDFLAGS_PLUS += -Wl,--whole-archive -lpthread -Wl,--no-whole-archive
  endif
  ifeq ($(UNAME_S),Darwin)
    OSFLAG += -D MacOS -pthread

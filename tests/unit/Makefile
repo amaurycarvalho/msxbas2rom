@@ -53,6 +53,9 @@ else
  ifeq ($(UNAME_S),Linux)
    OSFLAG += -D LINUX -pthread
    LDFLAGS += -pthread
+   ifneq ($(SANITIZE),1)
+     LDFLAGS += -Wl,--whole-archive -lpthread -Wl,--no-whole-archive
+   endif
  endif
  ifeq ($(UNAME_S),Darwin)
    OSFLAG += -D MacOS -pthread
