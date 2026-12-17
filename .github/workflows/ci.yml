@@ -78,23 +78,56 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Detect trusted release pull request
+        id: release_pr
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPOSITORY: ${{ github.repository }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && \
+             [ "$BASE_REF" = "master" ] && \
+             [ "$HEAD_REF" = "release-please--branches--master" ] && \
+             [ "$HEAD_REPO" = "$REPOSITORY" ] && \
+             [ "$PR_AUTHOR" = "msxbas2rom-release[bot]" ]; then
+            echo "trusted=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "trusted=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - name: Install dependencies
+        if: ${{ steps.release_pr.outputs.trusted != 'true' }}
         run: |
           sudo apt-get update
           sudo apt-get install -y gcovr pasmo
+      - name: Validate trusted release pull request
+        if: ${{ steps.release_pr.outputs.trusted == 'true' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          python3 scripts/validate_release_pr.py --base "$BASE_SHA" --head HEAD
       - name: Linting
+        if: ${{ steps.release_pr.outputs.trusted != 'true' }}
         env:
           CI: "true"
         run: make lint
       - name: Architecture boundary check
+        if: ${{ steps.release_pr.outputs.trusted != 'true' }}
         run: make test-architecture
       - name: Unit testing with coverage
+        if: ${{ steps.release_pr.outputs.trusted != 'true' }}
         run: make test-coverage
       - name: Kernel testing
+        if: ${{ steps.release_pr.outputs.trusted != 'true' }}
         run: make test-kernel
       - name: Integration testing
+        if: ${{ steps.release_pr.outputs.trusted != 'true' }}
         run: make test-integration
       - name: Sanitizer unit testing
+        if: ${{ steps.release_pr.outputs.trusted != 'true' }}
         run: make test-sanitize
