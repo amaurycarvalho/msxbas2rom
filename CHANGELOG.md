@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with a MAJOR.MINOR.PATCH scheme.
 
+## [1.8.1](https://github.com/amaurycarvalho/msxbas2rom/compare/v1.8.0...v1.8.1) (2026-12-18)
+
+
+### Fixed
+
+* **mcp:** legacy version negotiation and program-start capture sync ([#42](https://github.com/amaurycarvalho/msxbas2rom/issues/42)) ([b7259e0](https://github.com/amaurycarvalho/msxbas2rom/commit/b7259e01273359d8cffa407c986041587bf8a31c))
+
 ## [1.8.0](https://github.com/amaurycarvalho/msxbas2rom/compare/v1.7.3...v1.8.0) (2026-12-17)
 
 
