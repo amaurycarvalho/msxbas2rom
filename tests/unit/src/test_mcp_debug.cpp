@@ -142,6 +142,9 @@ struct DebugFixture {
       result.ramSize = 16384;
       result.screenshot = request.options.screenshot;
       result.screenshotMode = request.options.screenshotMode;
+      result.programStartStatus = "started";
+      result.programStartAddress = 0x4010;
+      result.programStartTime = 0.1;
       return true;
     };
   }
@@ -194,6 +197,9 @@ TEST_SUITE("MCP debug capture service") {
     CHECK(snapshot.metadata.emulatedTime == 5.0);
     CHECK(snapshot.metadata.machine == "Sharp_HB-8000_1.2");
     CHECK(snapshot.metadata.ramSize == 16384);
+    CHECK(snapshot.metadata.programStartStatus == "started");
+    CHECK(snapshot.metadata.programStartAddress == 0x4010);
+    CHECK(snapshot.metadata.programStartTime == 0.1);
     CHECK(snapshot.artifacts.count("ram") == 1);
     CHECK(snapshot.artifacts.count("screenshot") == 1);
     CHECK(snapshot.artifacts["ram"].relativePath ==
@@ -291,6 +297,19 @@ TEST_SUITE("MCP debug capture service") {
     CHECK(fixture.service->capture("program.rom", invalid, token, snapshot,
                                    error) == false);
     CHECK(error.code == "invalid_throttle");
+
+    invalid = DebugCaptureOptions();
+    invalid.hasProgramStartAddress = true;
+    invalid.programStartAddress = 70000;
+    CHECK(fixture.service->capture("program.rom", invalid, token, snapshot,
+                                   error) == false);
+    CHECK(error.code == "invalid_program_start");
+
+    invalid = DebugCaptureOptions();
+    invalid.programStartTimeoutSeconds = 0.0;
+    CHECK(fixture.service->capture("program.rom", invalid, token, snapshot,
+                                   error) == false);
+    CHECK(error.code == "invalid_program_start_timeout");
   }
 
   TEST_CASE("Capture includes optional VRAM, CPU registers, and failure context") {
@@ -534,6 +553,11 @@ void installFixtureCaptureHandler(McpTestFixture& fixture) {
     result.ramSize = 16384;
     result.screenshot = request.options.screenshot;
     result.screenshotMode = request.options.screenshotMode;
+    result.programStartStatus = "not_started";
+    result.programStartAddress = request.options.hasProgramStartAddress
+                                     ? request.options.programStartAddress
+                                     : 0x4010;
+    result.programStartTime = -1.0;
     if (request.options.screenshot) {
       fixture.fs->addBinaryFile(debugArtifactPath(request.romPath, "screenshot"),
                                 std::vector<unsigned char>{0x89, 'P', 'N', 'G'});
@@ -611,6 +635,8 @@ TEST_SUITE("MCP debug tools") {
     condition["block"] = 2;
     breakpoint["condition"] = condition;
     args["breakpoints"] = json::array({breakpoint});
+    args["programStartAddress"] = 32884;
+    args["programStartTimeoutSeconds"] = 12.5;
     json inputEvent = json::object();
     inputEvent["time"] = 1.0;
     inputEvent["kind"] = "key";
@@ -629,6 +655,9 @@ TEST_SUITE("MCP debug tools") {
     CHECK(structured.value("trigger", "") == "breakpoint:END@32768");
     CHECK(structured.value("emulatedTime", 0.0) == 2.5);
     CHECK(structured.value("machine", "") == "Panasonic_FS-A1WX");
+    CHECK(structured["programStart"].value("status", "") == "not_started");
+    CHECK(structured["programStart"].value("entryAddress", 0) == 32884);
+    CHECK(structured["programStart"].contains("emulatedTime") == false);
     CHECK(structured["artifacts"].contains("ram"));
     CHECK(structured["artifacts"]["ram"].value("path", "") ==
           "program.ram-c000-ffff.bin");
@@ -643,6 +672,14 @@ TEST_SUITE("MCP debug tools") {
           1);
     CHECK(fixture.debugCaptureRunner->lastRequest.options.breakpoints[0]
               .conditionBlock == 2);
+    CHECK(fixture.debugCaptureRunner->lastRequest.options.waitForProgramStart ==
+          true);
+    CHECK(fixture.debugCaptureRunner->lastRequest.options.hasProgramStartAddress ==
+          true);
+    CHECK(fixture.debugCaptureRunner->lastRequest.options.programStartAddress ==
+          32884);
+    CHECK(fixture.debugCaptureRunner->lastRequest.options
+              .programStartTimeoutSeconds == 12.5);
 
     json readRam = json::object();
     readRam["captureId"] = captureId;
@@ -729,6 +766,84 @@ TEST_SUITE("MCP debug tools") {
           "artifact_not_found");
   }
 
+  TEST_CASE("Unavailable program start returns a structured warning") {
+    McpTestFixture fixture;
+    fixture.addBinary("program.rom", std::vector<unsigned char>{1});
+    fixture.debugCaptureRunner->handler =
+        [&fixture](const DebugCaptureExecutionRequest& request,
+                   const std::shared_ptr<CancellationToken>&,
+                   DebugCaptureExecutionResult& result) -> bool {
+      std::vector<unsigned char> ram(16384, 0);
+      fixture.fs->addBinaryFile(debugArtifactPath(request.romPath, "ram"), ram);
+      fixture.fs->addBinaryFile(debugArtifactPath(request.romPath, "screenshot"),
+                                std::vector<unsigned char>{0x89, 'P', 'N', 'G'});
+      result.success = true;
+      result.exitCode = 0;
+      result.trigger = "fallback";
+      result.emulatedTime = 2.1;
+      result.machine = request.options.machine;
+      result.ramSize = 16384;
+      result.screenshot = request.options.screenshot;
+      result.screenshotMode = request.options.screenshotMode;
+      result.programStartStatus = "unavailable";
+      result.programStartAddress = -1;
+      result.programStartTime = -1.0;
+      return true;
+    };
+    json args = json::object();
+    args["path"] = "program.rom";
+    json response = fixture.callTool("capture_msx_memory", args, 1);
+    const json& result = response["result"];
+    CHECK(result.value("isError", false) == false);
+    const json& structured = result["structuredContent"];
+    CHECK(structured.value("ok", false) == true);
+    CHECK(structured["programStart"].value("status", "") == "unavailable");
+    CHECK(structured["programStart"].value("code", "") ==
+          "program_start_unavailable");
+    CHECK(structured["programStart"].value("hint", "").find(
+              "programStartAddress") != std::string::npos);
+    REQUIRE(structured.contains("warnings"));
+    REQUIRE(structured["warnings"].is_array());
+    REQUIRE(structured["warnings"].size() == 1);
+    CHECK(structured["warnings"][0].get<std::string>().find(
+              "program_start_unavailable") != std::string::npos);
+  }
+
+  TEST_CASE("Program start timeout is returned as a recoverable diagnostic") {
+    McpTestFixture fixture;
+    fixture.addBinary("program.rom", std::vector<unsigned char>{1});
+    fixture.debugCaptureRunner->handler =
+        [](const DebugCaptureExecutionRequest&,
+           const std::shared_ptr<CancellationToken>&,
+           DebugCaptureExecutionResult& result) -> bool {
+      result.success = false;
+      result.errorCode = "program_start_timeout";
+      result.errorMessage =
+          "Program did not reach entry address 0x4010 before the emulated "
+          "program start timeout: emulatedTime=2.5s, pc=0x1234";
+      result.errorHint =
+          "Increase programStartTimeoutSeconds, verify programStartAddress, or "
+          "set waitForProgramStart=false to use power-on timing.";
+      return false;
+    };
+    json args = json::object();
+    args["path"] = "program.rom";
+    args["programStartTimeoutSeconds"] = 5;
+    json response = fixture.callTool("capture_msx_memory", args, 1);
+    const json& result = response["result"];
+    CHECK(result.value("isError", false) == false);
+    const json& structured = result["structuredContent"];
+    CHECK(structured.value("ok", true) == false);
+    CHECK(structured.value("motivo", "") == "program_start_timeout");
+    CHECK(structured.value("detalhe", "").find("2.5s") != std::string::npos);
+    CHECK(structured.value("detalhe", "").find("0x1234") !=
+          std::string::npos);
+    CHECK(structured.value("detalhe", "").find("0x4010") !=
+          std::string::npos);
+    CHECK(structured.value("dica", "").find("programStartTimeoutSeconds") !=
+          std::string::npos);
+  }
+
   TEST_CASE("Capture validates schema, raw Tcl, input keys, and joystick limits") {
     McpTestFixture fixture;
     fixture.addBinary("program.rom", std::vector<unsigned char>{1});
@@ -758,6 +873,22 @@ TEST_SUITE("MCP debug tools") {
     json delayResponse =
         fixture.callTool("capture_msx_memory", negativeDelay, 3);
     CHECK(delayResponse["result"].value("isError", false) == false);
+
+    json invalidStart = json::object();
+    invalidStart["path"] = "program.rom";
+    invalidStart["programStartAddress"] = 70000;
+    json invalidStartResponse =
+        fixture.callTool("capture_msx_memory", invalidStart, 40);
+    CHECK(invalidStartResponse["result"]["structuredContent"].value("motivo", "") ==
+          "invalid_arguments");
+
+    json invalidStartTimeout = json::object();
+    invalidStartTimeout["path"] = "program.rom";
+    invalidStartTimeout["programStartTimeoutSeconds"] = 0;
+    json invalidStartTimeoutResponse =
+        fixture.callTool("capture_msx_memory", invalidStartTimeout, 41);
+    CHECK(invalidStartTimeoutResponse["result"]["structuredContent"].value(
+              "motivo", "") == "invalid_program_start_timeout");
 
     int callsBefore = fixture.debugCaptureRunner->calls;
     json badKey = json::object();

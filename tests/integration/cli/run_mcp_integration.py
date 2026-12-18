@@ -124,19 +124,60 @@ ram[1] = 0x22
 (rom_dir / f"{base}.vram.bin").write_bytes(bytes([0x33]) * 16)
 (rom_dir / f"{base}.vdp-regs.bin").write_bytes(bytes(64))
 (rom_dir / f"{base}.cpu-regs.bin").write_bytes(bytes(range(1, 27)))
-(run_dir / "metadata.txt").write_text(
-    "trigger=fallback\n"
-    "emulated_time=1.5\n"
-    f"machine={machine}\n"
-    "ram_size=16384\n"
-    "vram_start=0\n"
-    "vram_size=16\n"
-    "vram_physical_size=16\n"
-    "screenshot=1\n"
-    "screenshot_mode=scaled\n"
-    "cpu_regs=1\n",
-    encoding="utf-8",
-)
+if base == "timeout":
+    metadata = (
+        "trigger=program_start_timeout\n"
+        "emulated_time=2.75\n"
+        f"machine={machine}\n"
+        "program_start_status=not_started\n"
+        "program_start_entry=16400\n"
+        "program_counter=4660\n"
+    )
+elif base == "breakpoint":
+    metadata = (
+        "trigger=breakpoint:END@32768\n"
+        "emulated_time=1.5\n"
+        f"machine={machine}\n"
+        "ram_size=16384\n"
+        "vram_start=0\n"
+        "vram_size=16\n"
+        "vram_physical_size=16\n"
+        "screenshot=1\n"
+        "screenshot_mode=scaled\n"
+        "cpu_regs=1\n"
+        "program_start_status=not_started\n"
+        "program_start_entry=16400\n"
+    )
+elif base == "plain":
+    metadata = (
+        "trigger=fallback\n"
+        "emulated_time=1.5\n"
+        f"machine={machine}\n"
+        "ram_size=16384\n"
+        "vram_start=0\n"
+        "vram_size=16\n"
+        "vram_physical_size=16\n"
+        "screenshot=1\n"
+        "screenshot_mode=scaled\n"
+        "cpu_regs=1\n"
+    )
+else:
+    metadata = (
+        "trigger=fallback\n"
+        "emulated_time=1.5\n"
+        f"machine={machine}\n"
+        "ram_size=16384\n"
+        "vram_start=0\n"
+        "vram_size=16\n"
+        "vram_physical_size=16\n"
+        "screenshot=1\n"
+        "screenshot_mode=scaled\n"
+        "cpu_regs=1\n"
+        "program_start_status=started\n"
+        "program_start_entry=16400\n"
+        "program_start_time=0.5\n"
+    )
+(run_dir / "metadata.txt").write_text(metadata, encoding="utf-8")
 print("stub openmsx stdout")
 print("stub openmsx stderr", file=sys.stderr)
 '''
@@ -285,6 +326,18 @@ def run():
                   "compile_program did not write program.rom")
             check((workspace / "program.symbol").is_file(),
                   "compile_program did not write program.symbol")
+            entry_address = structured.get("artifact", {}).get(
+                "entryAddress", 0)
+            check(0x4000 <= entry_address <= 0x7FFF,
+                  f"compile_program artifact missing entryAddress: "
+                  f"{compiled!r}")
+            program_rom_bytes = (workspace / "program.rom").read_bytes()
+            (workspace / "timeout.rom").write_bytes(program_rom_bytes)
+            (workspace / "breakpoint.rom").write_bytes(program_rom_bytes)
+            plain_rom = bytearray(0x4000)
+            plain_rom += b"AB" + bytes([0x18, 0x40]) + bytes(6)
+            plain_rom += b"MSXB2R" + b"payload"
+            (workspace / "plain.rom").write_bytes(bytes(plain_rom))
 
             symbols = call_tool(process, "get_symbols",
                                 {"compilationId": compilation_id,
@@ -364,6 +417,9 @@ def run():
                   "capture_msx_memory omitted captureId")
             check(capture_structured.get("trigger") == "fallback",
                   f"unexpected capture trigger: {capture_structured!r}")
+            check(capture_structured.get("programStart", {}).get("status") ==
+                  "started",
+                  f"unexpected program start status: {capture_structured!r}")
             check((workspace / "program.ram-c000-ffff.bin").is_file(),
                   "capture_msx_memory did not write RAM artifact")
             check((workspace / "program.screen.png").is_file(),
@@ -371,6 +427,62 @@ def run():
             check(not any(p.name.startswith(".msx-memory-debug-")
                           for p in workspace.iterdir()),
                   "capture temporary run directory was not cleaned")
+
+            timeout_capture = call_tool(process, "capture_msx_memory", {
+                "path": "timeout.rom",
+                "delaySeconds": 0.5,
+                "programStartTimeoutSeconds": 5,
+            }, 100)
+            timeout_structured = timeout_capture["result"]["structuredContent"]
+            check(timeout_capture["result"].get("isError") is not True,
+                  f"program start timeout should be recoverable: "
+                  f"{timeout_capture!r}")
+            check(timeout_structured.get("ok") is False and
+                  timeout_structured.get("motivo") ==
+                  "program_start_timeout",
+                  f"unexpected program start timeout: "
+                  f"{timeout_capture!r}")
+            timeout_detail = timeout_structured.get("detalhe", "")
+            check("2.75s" in timeout_detail and "0x1234" in timeout_detail and
+                  "0x4010" in timeout_detail,
+                  f"timeout diagnostic missing context: {timeout_capture!r}")
+            check("programStartTimeoutSeconds" in timeout_structured.get(
+                "dica", ""),
+                  f"timeout hint missing guidance: {timeout_capture!r}")
+
+            breakpoint_capture = call_tool(process, "capture_msx_memory", {
+                "path": "breakpoint.rom",
+                "delaySeconds": 0.5,
+                "breakpoints": [{"label": "END", "address": 32768}],
+            }, 101)
+            breakpoint_structured = breakpoint_capture["result"][
+                "structuredContent"]
+            check(breakpoint_structured.get("ok") is True,
+                  f"explicit breakpoint capture failed: "
+                  f"{breakpoint_capture!r}")
+            check(breakpoint_structured.get("trigger") ==
+                  "breakpoint:END@32768",
+                  f"explicit breakpoint trigger changed: "
+                  f"{breakpoint_capture!r}")
+            check(breakpoint_structured.get("programStart", {}).get(
+                "status") == "not_started",
+                  f"unexpected explicit breakpoint program start: "
+                  f"{breakpoint_capture!r}")
+
+            plain_capture = call_tool(process, "capture_msx_memory", {
+                "path": "plain.rom",
+                "delaySeconds": 0.5,
+            }, 102)
+            plain_structured = plain_capture["result"]["structuredContent"]
+            check(plain_structured.get("ok") is True,
+                  f"plain header capture failed: {plain_capture!r}")
+            check(plain_structured.get("programStart", {}).get("status") ==
+                  "not_started",
+                  f"plain header program start status: {plain_capture!r}")
+            check(plain_structured.get("programStart", {}).get(
+                "entryAddress") == 16408,
+                  f"plain page-offset header was not detected: "
+                  f"{plain_capture!r}")
 
             ram = call_tool(process, "read_msx_memory", {
                 "captureId": capture_id,

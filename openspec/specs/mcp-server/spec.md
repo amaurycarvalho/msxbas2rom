@@ -55,12 +55,12 @@ types SHALL be rejected with JSON-RPC `-32602`.
 
 ### Requirement: Negotiate modern and legacy protocol versions
 
-The server SHALL implement modern protocol revision `2026-07-28`. A modern
-request carrying another protocol version SHALL return JSON-RPC `-32022` with
-`data.supported` and `data.requested`. The server SHALL accept a legacy
-`initialize` request whose `protocolVersion` is `2024-11-05`, `2025-03-26`,
-`2025-06-18`, or `2026-07-28`, and SHALL reject other versions with `-32022`
-naming the supported versions without terminating the connection.
+The server SHALL implement modern protocol revision `2026-07-28`. Modern
+requests with another version SHALL return JSON-RPC `-32022` with
+`data.supported` and `data.requested`. Legacy `initialize` SHALL accept
+`2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`, or `2026-07-28`,
+echoing the requested version, and SHALL negotiate any other legacy version to
+`2025-11-25` with a valid result.
 
 #### Scenario: Unsupported modern version lists supported versions
 - **WHEN** a request with `_meta` declares a protocol version other than `2026-07-28`
@@ -73,9 +73,14 @@ naming the supported versions without terminating the connection.
 - **THEN** the server SHALL accept the handshake
 - **AND** the result SHALL report the negotiated protocol version and tool capabilities
 
+#### Scenario: Legacy initialize accepts 2025-11-25
+- **WHEN** a client sends `initialize` with protocol version `2025-11-25` without `params._meta`
+- **THEN** the server SHALL accept the handshake
+- **AND** the result SHALL report `protocolVersion` `2025-11-25` and tool capabilities
+
 #### Scenario: Legacy initialize with unsupported version reports supported versions
-- **WHEN** a client sends `initialize` with an unsupported protocol version
-- **THEN** the server SHALL return JSON-RPC `-32022` naming `2026-07-28` and the supported legacy versions
+- **WHEN** a client sends `initialize` with an unrecognized protocol version without `params._meta`
+- **THEN** the server SHALL return a valid initialization result with `protocolVersion` `2025-11-25`
 - **AND** the server SHALL continue serving later messages
 
 ### Requirement: Support legacy initialize handshake compatibility
@@ -254,14 +259,16 @@ the workspace SHALL be rejected.
 
 `compile_program` SHALL execute the core compilation workflow, write ROM and
 requested symbol artifacts inside the workspace, and return `compilationId`,
-success/exit status, ASCII8 retry flag, artifact metadata, statistics, and
-diagnostics. A failed compilation SHALL also return a `compilationId` and report
-`ok: false` with `motivo`, `detalhe`, and `dica` in structured content without
-`isError`.
+success/exit status, ASCII8 retry flag, artifact metadata including
+`entryAddress` from the cartridge header INIT field when available, statistics,
+and diagnostics. A failed compilation SHALL also return a `compilationId` and
+report `ok: false` with `motivo`, `detalhe`, and `dica` in structured content
+without `isError`.
 
 #### Scenario: Successful compilation returns artifacts and handle
 - **WHEN** `compile_program` compiles a valid program
 - **THEN** the result SHALL include `compilationId`, success status, exit status, artifact metadata, statistics, and diagnostics
+- **AND** artifact metadata SHALL include `entryAddress` when the compiled ROM has a cartridge header INIT address
 - **AND** the ROM and requested symbol files SHALL be written inside the workspace
 
 #### Scenario: Failed compilation returns diagnostics with handle
@@ -533,14 +540,15 @@ capture metadata. Byte zero of the RAM artifact SHALL correspond to `0xC000`.
 ### Requirement: Configure capture timing and throttling
 
 The capture delay SHALL be a non-negative number of emulated seconds defaulting
-to 5, with fallback capture at the next VDP frame boundary. Acceleration SHALL
-disable throttling only when no input is configured; explicit throttle SHALL
-win, and with input events real-time throttling SHALL remain enabled. Invalid
-values SHALL be rejected before launch.
+to 5, with fallback capture at the next VDP frame boundary. When program-start
+waiting applies, the delay SHALL start after program start; otherwise it SHALL
+start after power-on. Acceleration SHALL disable throttling only when no input
+is configured; explicit throttle SHALL win, and with input events real-time
+throttling SHALL remain enabled. Invalid values SHALL be rejected before launch.
 
 #### Scenario: Default and custom emulated delay
 - **WHEN** no delay is supplied or a non-negative delay is supplied
-- **THEN** fallback capture SHALL occur after the default or configured emulated-time delay
+- **THEN** fallback capture SHALL occur after the default or configured emulated time from the selected timing reference
 - **AND** a capture without breakpoints SHALL occur at the next VDP frame boundary
 
 #### Scenario: Acceleration respects input and explicit throttle
@@ -553,6 +561,55 @@ values SHALL be rejected before launch.
 - **WHEN** a negative delay, unsupported throttle value, or invalid enum value is supplied
 - **THEN** the server SHALL return a validation error
 - **AND** openMSX SHALL NOT start
+
+### Requirement: Synchronize capture with program start
+
+`capture_msx_memory` SHALL determine the program entry address from a cartridge
+ROM header INIT field at any 16 KiB page offset or an explicit
+`programStartAddress` override. When `waitForProgramStart` is enabled and an
+entry address is known, the server SHALL arm an internal pre-boot program-start
+breakpoint and start the capture delay only after that address executes.
+`programStartTimeoutSeconds` SHALL bound program-start waiting separately from
+the host wall-clock `timeoutSeconds`.
+
+#### Scenario: Program start is detected from the ROM header
+- **WHEN** a capture targets a cartridge ROM with an `AB` header and a valid INIT address
+- **THEN** the server SHALL use that address as the program-start breakpoint
+- **AND** the capture delay SHALL start only after execution reaches that address
+
+#### Scenario: Program start header is detected at a later page
+- **WHEN** a cartridge ROM has its `AB` header at page offset `0x4000` or another 16 KiB page
+- **THEN** the server SHALL detect that INIT address automatically
+- **AND** the capture SHALL wait for program start without requiring `programStartAddress`
+
+#### Scenario: Short delay waits for a slow-booting machine
+- **WHEN** `capture_msx_memory` runs a program on `Sharp_HB-8000_1.2` whose BIOS boot takes longer than the configured delay
+- **THEN** the server SHALL wait for program start before starting the capture delay
+- **AND** it SHALL capture after the program starts or return an explicit program-start timeout diagnostic
+
+#### Scenario: Program-start timeout reports diagnostic context
+- **WHEN** the entry address is not reached within `programStartTimeoutSeconds`
+- **THEN** the server SHALL return a recoverable `program_start_timeout` error
+- **AND** the error SHALL include emulated time, current PC, entry address, and guidance to raise the start timeout or adjust program-start settings
+
+#### Scenario: Explicit program-start address overrides the header
+- **WHEN** the caller supplies `programStartAddress`
+- **THEN** the server SHALL use that address instead of the ROM header value
+- **AND** invalid addresses SHALL be rejected before launching openMSX
+
+#### Scenario: Unknown entry falls back with a warning
+- **WHEN** no valid header entry or explicit address is available
+- **THEN** the server SHALL use the power-on emulated delay
+- **AND** the capture result SHALL report `programStart.status = "unavailable"` with a structured `program_start_unavailable` warning and guidance to set `programStartAddress`, use `delaySeconds >= 7`, or disable waiting
+
+#### Scenario: Disabling program-start waiting preserves legacy timing
+- **WHEN** `waitForProgramStart` is false
+- **THEN** the capture delay SHALL be measured from power-on as before
+
+#### Scenario: Explicit capture breakpoints remain unchanged
+- **WHEN** the caller configures an explicit capture breakpoint
+- **THEN** reaching that breakpoint SHALL still trigger capture immediately
+- **AND** the internal program-start breakpoint SHALL NOT be reported as an explicit capture trigger
 
 ### Requirement: Install declarative pre-boot breakpoints
 
@@ -624,13 +681,14 @@ register capture SHALL return a recoverable domain error.
 ### Requirement: Return explicit capture handles and metadata
 
 `capture_msx_memory` SHALL return an opaque `captureId`, trigger, emulated
-capture time, machine, and artifact metadata with workspace-relative paths.
-Handles SHALL be bounded and expire; overwritten or changed artifacts SHALL be
-reported as `capture_stale` and unknown handles as recoverable errors.
+capture time, machine, program-start status, and artifact metadata with
+workspace-relative paths. Handles SHALL be bounded and expire; overwritten or
+changed artifacts SHALL be reported as `capture_stale` and unknown handles as
+recoverable errors.
 
 #### Scenario: Successful capture returns a handle
 - **WHEN** a capture succeeds
-- **THEN** the result SHALL include `captureId`, trigger, emulated time, machine, and artifact metadata
+- **THEN** the result SHALL include `captureId`, trigger, emulated time, machine, program-start status, and artifact metadata
 
 #### Scenario: Unknown capture handle is recoverable
 - **WHEN** a read or screenshot tool receives an unknown or expired `captureId`

@@ -100,6 +100,17 @@ def run():
             captured = capture["result"]["structuredContent"]
             check(captured.get("ok") is True,
                   f"live capture failed: {capture!r}")
+            program_start = captured.get("programStart", {})
+            check(program_start.get("status") == "started",
+                  f"live capture did not wait for program start: "
+                  f"{capture!r}")
+            start_time = program_start.get("emulatedTime")
+            check(isinstance(start_time, (int, float)) and start_time > 0,
+                  f"live capture missing programStart.emulatedTime: "
+                  f"{capture!r}")
+            check(captured.get("emulatedTime", 0) >= start_time + 1.5,
+                  f"live capture delay was not measured from program start: "
+                  f"{capture!r}")
             capture_id = captured["captureId"]
             ram = call(process, "read_msx_memory", {
                 "captureId": capture_id,
@@ -119,6 +130,31 @@ def run():
             content = screenshot_result.get("content", [])
             check(len(content) == 2 and content[1].get("type") == "image",
                   f"live screenshot image missing: {screenshot!r}")
+            timeout_capture = call(process, "capture_msx_memory", {
+                "path": "program.rom",
+                "delaySeconds": 0.5,
+                "programStartAddress": 4660,
+                "programStartTimeoutSeconds": 1,
+                "accelerate": True,
+                "screenshot": False,
+            }, 6)
+            timeout_result = timeout_capture["result"]
+            timeout_structured = timeout_result["structuredContent"]
+            check(timeout_result.get("isError") is not True,
+                  f"program start timeout must be recoverable: "
+                  f"{timeout_capture!r}")
+            check(timeout_structured.get("ok") is False and
+                  timeout_structured.get("motivo") == "program_start_timeout",
+                  f"live timeout did not report program_start_timeout: "
+                  f"{timeout_capture!r}")
+            timeout_detail = timeout_structured.get("detalhe", "")
+            check("emulatedTime=" in timeout_detail and "pc=0x" in
+                  timeout_detail and "0x1234" in timeout_detail,
+                  f"live timeout diagnostic missing context: "
+                  f"{timeout_capture!r}")
+            check("programStartTimeoutSeconds" in timeout_structured.get(
+                "dica", ""),
+                  f"live timeout hint missing guidance: {timeout_capture!r}")
             check_no_network_sockets(process.pid)
             process.stdin.close()
             code = process.wait(timeout=30)

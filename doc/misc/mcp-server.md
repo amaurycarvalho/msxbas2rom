@@ -58,11 +58,12 @@ per-request metadata: clients must send
 `server/discover` and `tools/list` to verify the connection. For compatibility
 with legacy stdio clients such as opencode, a connection that starts with the
 legacy `initialize` handshake is also supported. Initialization accepts
-protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18`, and `2026-07-28`;
-legacy requests after the handshake omit per-request `_meta`, and legacy
-responses omit the modern-only `resultType`, `ttlMs`, and `cacheScope` fields.
-After a connection has used modern per-request metadata, `initialize` is
-rejected with `-32601`.
+protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`, and
+`2026-07-28`, echoing the requested version; any other legacy `initialize`
+version negotiates to `2025-11-25` with a valid result. Legacy requests after
+the handshake omit per-request `_meta`, and legacy responses omit the
+modern-only `resultType`, `ttlMs`, and `cacheScope` fields. After a connection
+has used modern per-request metadata, `initialize` is rejected with `-32601`.
 
 ## Having a coding agent configure and activate the server
 
@@ -207,13 +208,13 @@ msxbas2rom --mcp --workspace <project-root> --mcp-config <config.json>
   title, description, strict input schema (`additionalProperties: false`), and
   annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
   `openWorldHint`).
-- Unsupported protocol versions return JSON-RPC `-32022` with
-  `data.supported` and `data.requested`. A first-request `initialize` handshake
-  with a supported version is accepted for legacy clients; on a connection that
-  has already used modern metadata, `initialize` and unknown methods return
-  `-32601`, with `initialize` diagnostics naming `2026-07-28`. Invalid tool
-  arguments return a structured recoverable validation error without
-  `isError`.
+- Modern requests with unsupported protocol versions return JSON-RPC `-32022`
+  with `data.supported` and `data.requested`. A first-request legacy
+  `initialize` handshake echoes a supported version and negotiates any
+  unrecognized version to `2025-11-25`; on a connection that has already used
+  modern metadata, `initialize` and unknown methods return `-32601`, with
+  `initialize` diagnostics naming `2026-07-28`. Invalid tool arguments return
+  a structured recoverable validation error without `isError`.
 - Recoverable domain errors and agent-correctable validation errors use
   `structuredContent` with `ok: false`, `motivo`, `detalhe`, and `dica`;
   `isError` is not set for them and is reserved for untreated internal
@@ -252,8 +253,11 @@ msxbas2rom --mcp --workspace <project-root> --mcp-config <config.json>
   return `invalid_output_path`. Deprecated options such as `pcode`, `turbo`,
   and `noStripRemLines` are rejected.
 - Successful compilation returns a `compilationId`, artifact metadata,
-  statistics, diagnostics, and symbol metadata. Failed compilation also returns
-  a `compilationId` with `ok: false` and recoverable diagnostics.
+  statistics, diagnostics, and symbol metadata. Artifact metadata includes
+  `entryAddress` from the cartridge header INIT field when available, suitable
+  for passing as `programStartAddress` to `capture_msx_memory`. Failed
+  compilation also returns a `compilationId` with `ok: false` and recoverable
+  diagnostics.
 - Snapshots are held in memory for one hour with at most eight handles and are
   lost when the server restarts. No implicit active program exists; inspection
   tools require the explicit `compilationId`.
@@ -358,13 +362,25 @@ MSX memory debug tools:
   artifacts beside the ROM: `<base>.ram-c000-ffff.bin` (16 KiB, CPU addresses
   `0xC000..0xFFFF`), optional `<base>.screen.png`, VRAM/VDP register data,
   optional CPU registers, and optional `<base>.capture.txt`. It supports
-  emulated-time fallback capture (default 5 seconds), declarative pre-boot
-  breakpoints (`pcInSlot` conditions only), timed keyboard/joystick input
-  events, acceleration/throttle precedence, and an explicit `captureId`
-  retained for one hour (maximum eight handles). Raw Tcl conditions/scripts
-  and custom kernel rebuild flows are not exposed. Generated capture Tcl is
-  compatible with openMSX builds using Tcl 8 or Tcl 9 (including Flatpak
-  22.0).
+  emulated-time fallback capture (default 5 seconds), program-start
+  synchronization, declarative pre-boot breakpoints (`pcInSlot` conditions
+  only), timed keyboard/joystick input events, acceleration/throttle
+  precedence, and an explicit `captureId` retained for one hour (maximum eight
+  handles). Program-start waiting defaults to `waitForProgramStart: true` and
+  uses the cartridge ROM `AB` header INIT address (searched at 16 KiB page
+  offsets) or an explicit `programStartAddress`; `delaySeconds` is then counted
+  after program start and `programStartTimeoutSeconds` (default 30 emulated
+  seconds) bounds the wait. When no entry is known, the power-on delay is used
+  and `programStart.status` reports `unavailable` with a structured
+  `program_start_unavailable` warning and hint to set `programStartAddress`,
+  use `delaySeconds >= 7`, or disable waiting; setting
+  `waitForProgramStart: false` forces `disabled` without that warning. If
+  program start is not reached in time, the capture returns a recoverable
+  `program_start_timeout` error with emulated time, current PC, entry address,
+  and guidance instead of a successful boot-screen snapshot. Raw Tcl
+  conditions/scripts and custom kernel rebuild flows are not exposed.
+  Generated capture Tcl is compatible with openMSX builds using Tcl 8 or Tcl 9
+  (including Flatpak 22.0).
 - `read_msx_memory` reads bounded slices of `ram`, `vram`, `vdpRegs`, or
   `cpuRegs` from a `captureId` and returns hex/ASCII data plus named Z80
   registers. Default slice length is 256 bytes (maximum 4096).
@@ -440,8 +456,9 @@ make -C tests/integration mcp-live-smoke
   `flatpakApp` plus `executable`/`args` conflict; errors are reported on
   `stderr` with a non-zero exit before the server starts.
 - **Protocol error `-32022`**: use protocol revision `2026-07-28` for modern
-  `_meta` requests, or a supported legacy `initialize` version (`2024-11-05`,
-  `2025-03-26`, `2025-06-18`, or `2026-07-28`).
+  `_meta` requests. Legacy `initialize` accepts `2024-11-05`, `2025-03-26`,
+  `2025-06-18`, `2025-11-25`, and `2026-07-28`, and negotiates unrecognized
+  versions to `2025-11-25`.
 - **`invalid_arguments`**: check the tool's strict `inputSchema`; unknown or
   deprecated fields are rejected without executing the operation.
 - **`compilation_stale`**: recompile the program after source or dependency

@@ -5,6 +5,7 @@
 namespace {
 
 const char kProtocolVersion[] = "2026-07-28";
+const char kLegacyFallbackVersion[] = "2025-11-25";
 const char kInstructions[] =
     "Compile with compile_program, inspect with get_symbols or "
     "get_compilation_debug, edit workspace text lines, search with "
@@ -23,16 +24,8 @@ bool validRequestId(const nlohmann::json& id) {
 
 bool isSupportedLegacyVersion(const std::string& version) {
   return version == "2024-11-05" || version == "2025-03-26" ||
-         version == "2025-06-18" || version == kProtocolVersion;
-}
-
-nlohmann::json supportedLegacyVersions() {
-  nlohmann::json supported = nlohmann::json::array();
-  supported.push_back("2024-11-05");
-  supported.push_back("2025-03-26");
-  supported.push_back("2025-06-18");
-  supported.push_back(kProtocolVersion);
-  return supported;
+         version == "2025-06-18" || version == kLegacyFallbackVersion ||
+         version == kProtocolVersion;
 }
 
 void adaptLegacyResponse(std::string& response) {
@@ -287,17 +280,12 @@ bool McpDispatcher::handleLegacyInitialize(const nlohmann::json& id,
   }
 
   std::string requestedVersion = params["protocolVersion"].get<std::string>();
-  if (!isSupportedLegacyVersion(requestedVersion)) {
-    nlohmann::json data = nlohmann::json::object();
-    data["supported"] = supportedLegacyVersions();
-    data["requested"] = requestedVersion;
-    response = jsonRpcError(id, -32022, "Unsupported protocol version", data)
-                   .dump();
-    return true;
-  }
+  std::string negotiatedVersion =
+      isSupportedLegacyVersion(requestedVersion) ? requestedVersion
+                                                 : kLegacyFallbackVersion;
 
   protocolMode = ProtocolMode::Legacy;
-  legacyProtocolVersion = requestedVersion;
+  legacyProtocolVersion = negotiatedVersion;
   if (params.contains("capabilities") && params["capabilities"].is_object()) {
     legacyClientCapabilities = params["capabilities"];
   } else {

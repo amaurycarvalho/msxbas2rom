@@ -232,6 +232,24 @@ bool MsxDebugCaptureService::normalizeOptions(
         "Use a positive host wall-clock timeout in seconds.");
     return false;
   }
+  if (normalized.hasProgramStartAddress &&
+      (normalized.programStartAddress < 0 ||
+       normalized.programStartAddress > 0xFFFF)) {
+    error = DebugCaptureError(
+        "invalid_program_start",
+        "programStartAddress must be between 0 and 65535",
+        "Use a valid 16-bit Z80 address or omit programStartAddress.");
+    return false;
+  }
+  if (!std::isfinite(normalized.programStartTimeoutSeconds) ||
+      normalized.programStartTimeoutSeconds <= 0.0 ||
+      normalized.programStartTimeoutSeconds > 3600.0) {
+    error = DebugCaptureError(
+        "invalid_program_start_timeout",
+        "programStartTimeoutSeconds must be between 0 and 3600",
+        "Use a positive number of emulated seconds.");
+    return false;
+  }
 
   error = DebugCaptureError();
   return true;
@@ -403,6 +421,9 @@ bool MsxDebugCaptureService::buildSnapshot(
   snapshot.metadata.screenshotMode = request.options.screenshotMode;
   snapshot.metadata.hasCpuRegisters = request.options.includeCpuRegisters;
   snapshot.metadata.registers = registers;
+  snapshot.metadata.programStartStatus = execution.programStartStatus;
+  snapshot.metadata.programStartAddress = execution.programStartAddress;
+  snapshot.metadata.programStartTime = execution.programStartTime;
   error = DebugCaptureError();
   return true;
 }
